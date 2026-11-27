@@ -2141,6 +2141,7 @@ export default function PortfolioTerminalClient({
                     <th className="py-3 px-3 text-right">Live PSX Price</th>
                     <th className="py-3 px-3 text-right">Day Change</th>
                     <th className="py-3 px-3 text-right">52-Week Range</th>
+                    <th className="py-3 px-3 text-right">P/E Ratio</th>
                     <th className="py-3 px-3 text-right">Active Shares</th>
                   </tr>
                 </thead>
@@ -2176,6 +2177,9 @@ export default function PortfolioTerminalClient({
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-num text-slate-400">
                         {p.high52 || "—"}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-num text-slate-300">
+                        {p.pe || "N/A"}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-num font-semibold">
                         {p.shares.toLocaleString()}
