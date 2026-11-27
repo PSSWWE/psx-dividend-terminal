@@ -1,8 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { fetchPortfolioFromSupabase } from "@/lib/db-service";
+import {
+  fetchPortfolioFromSupabase,
+  fetchUserPortfolioFromSupabase,
+  seedStarterWatchlistForUser,
+  UserProfile,
+} from "@/lib/db-service";
 import {
   computeBrokerageAndSst,
   computePortfolioAnalytics,
@@ -19,6 +25,7 @@ import {
   StockLeaderboardChart,
 } from "@/components/PortfolioCharts";
 import StockDetailModal from "@/components/StockDetailModal";
+import SaasAccountModal from "@/components/SaasAccountModal";
 import {
   Activity,
   Award,
@@ -27,6 +34,7 @@ import {
   Calendar,
   CheckCircle2,
   Cloud,
+  Database,
   Download,
   Edit3,
   ExternalLink,
@@ -42,6 +50,7 @@ import {
   Trash2,
   TrendingDown,
   TrendingUp,
+  User,
   Wallet,
   X,
 } from "lucide-react";
@@ -151,9 +160,27 @@ function getCadenceBadgeStyle(frequency: string): {
 
 export default function PortfolioTerminalClient({
   initialState,
+  mode = "saas",
+  userId,
+  userEmail = "",
+  accessToken,
+  initialProfile = null,
+  schemaReady = true,
+  onSignedOut,
 }: {
   initialState: PortfolioState;
+  mode?: "saas" | "demo";
+  userId?: string;
+  userEmail?: string;
+  accessToken?: string;
+  initialProfile?: UserProfile | null;
+  schemaReady?: boolean;
+  onSignedOut?: () => void;
 }) {
+  const isDemo = mode === "demo";
+  const [profile, setProfile] = useState<UserProfile | null>(initialProfile);
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [isSeedingStarter, setIsSeedingStarter] = useState(false);
   const perfMapRef = useRef<
     Record<
       string,
@@ -275,9 +302,14 @@ export default function PortfolioTerminalClient({
 
   // Load from Supabase
   const loadFromSupabase = useCallback(async () => {
+    if (isDemo) return;
+    if (userId && !schemaReady) return;
     try {
-      const cloudState = await fetchPortfolioFromSupabase();
-      if (cloudState && cloudState.companies.length > 0) {
+      const cloudState = userId
+        ? (await fetchUserPortfolioFromSupabase(userId, accessToken)).state
+        : await fetchPortfolioFromSupabase();
+
+      if (cloudState) {
         cloudState.companies = cloudState.companies.map((c) => {
           const perf = perfMapRef.current[c.ticker.toUpperCase()];
           return perf
@@ -294,14 +326,21 @@ export default function PortfolioTerminalClient({
     } catch (e) {
       console.error("Supabase load error:", e);
     }
-  }, []);
+  }, [isDemo, userId, accessToken, schemaReady]);
 
   // Sync Live PSX Prices & Relevant-Only Announcements
   const syncLivePsx = useCallback(
     async (silent = false) => {
+      if (!isDemo && userId && !schemaReady) return;
       if (!silent) setIsSyncingPsx(true);
       try {
-        const res = await fetch("/api/psx/sync");
+        const url = isDemo ? "/api/psx/sync?demo=1" : "/api/psx/sync";
+        const res = await fetch(url, {
+          headers:
+            !isDemo && accessToken
+              ? { Authorization: `Bearer ${accessToken}` }
+              : undefined,
+        });
         const data = await res.json();
         if (data.ok) {
           if (Array.isArray(data.companies)) {
@@ -315,12 +354,19 @@ export default function PortfolioTerminalClient({
               }
             }
           }
-          await loadFromSupabase();
+          if (isDemo && Array.isArray(data.companies) && data.companies.length > 0) {
+            setState((prev) => ({
+              ...prev,
+              companies: data.companies,
+            }));
+          } else {
+            await loadFromSupabase();
+          }
           const count =
             data.quotesUpdated ??
             data.updatedCount ??
             data.companies?.length ??
-            27;
+            0;
           setLastSyncMsg(`PSX Live Quotes Synced (${count} tickers)`);
           if (data.autoQueuedDividends && data.autoQueuedDividends.length > 0) {
             const first = data.autoQueuedDividends[0];
@@ -334,7 +380,7 @@ export default function PortfolioTerminalClient({
           } else if (!silent) {
             setToastAlert({
               title: `PSX Live Market Sync Complete`,
-              subtitle: `Updated live prices for ${count} tickers. All dividend announcements for your added stocks are up to date.`,
+              subtitle: `Updated live prices for ${count} tickers.`,
             });
           }
         }
@@ -344,33 +390,39 @@ export default function PortfolioTerminalClient({
         if (!silent) setIsSyncingPsx(false);
       }
     },
-    [loadFromSupabase]
+    [isDemo, userId, schemaReady, accessToken, loadFromSupabase]
   );
 
   // Initial background PSX sync + Supabase Realtime subscription
   useEffect(() => {
     syncLivePsx(true);
 
+    if (isDemo || (userId && !schemaReady)) {
+      setRealtimeStatus(isDemo ? "DEMO" : "SETUP");
+      return;
+    }
+
+    const filterOpt = userId ? { filter: `user_id=eq.${userId}` } : {};
     const channel = supabase
-      .channel("psx_terminal_realtime")
+      .channel(`psx_terminal_realtime_${userId || "global"}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "psx_companies" },
+        { event: "*", schema: "public", table: "psx_companies", ...filterOpt },
         () => loadFromSupabase()
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "psx_transactions" },
+        { event: "*", schema: "public", table: "psx_transactions", ...filterOpt },
         () => loadFromSupabase()
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "psx_dividends" },
+        { event: "*", schema: "public", table: "psx_dividends", ...filterOpt },
         () => loadFromSupabase()
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "psx_announcements" },
+        { event: "*", schema: "public", table: "psx_announcements", ...filterOpt },
         () => loadFromSupabase()
       )
       .subscribe((status) => {
@@ -380,10 +432,13 @@ export default function PortfolioTerminalClient({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [loadFromSupabase, syncLivePsx]);
+  }, [isDemo, userId, schemaReady, loadFromSupabase, syncLivePsx]);
 
   // Compute complete portfolio analytics
-  const analytics = useMemo(() => computePortfolioAnalytics(state), [state]);
+  const analytics = useMemo(
+    () => computePortfolioAnalytics(state, { includeLegacyMcb: isDemo }),
+    [state, isDemo]
+  );
   const summary = analytics.summary;
 
   const unpaidDividendsCount = useMemo(
@@ -458,8 +513,22 @@ export default function PortfolioTerminalClient({
     setTxSst(sst.toFixed(2));
   };
 
+  const ensureWritableWorkspace = () => {
+    if (!isDemo && userId && !schemaReady) {
+      setIsAccountModalOpen(true);
+      setToastAlert({
+        title: "Database Migration Required",
+        subtitle:
+          "Run supabase/saas-schema.sql on your Supabase project before saving changes.",
+      });
+      return false;
+    }
+    return true;
+  };
+
   const handleSaveTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ensureWritableWorkspace()) return;
     const shares = parseFloat(txShares) || 0;
     const price = parseFloat(txPrice) || 0;
     const brkFees = parseFloat(txBrk) || 0;
@@ -470,33 +539,79 @@ export default function PortfolioTerminalClient({
     const id = editingTxId ?? maxId + 1;
     const comp = state.companies.find((c) => c.ticker === txTicker.toUpperCase());
 
-    await supabase.from("psx_transactions").upsert({
-      id,
-      date: txDate,
-      ticker: txTicker.toUpperCase(),
-      company: comp?.name || txTicker.toUpperCase(),
-      action: txAction,
-      shares,
-      price,
-      brk_fees: brkFees,
-      sst,
-      notes: txNotes,
-    });
+    if (isDemo) {
+      const nextTx: Transaction = {
+        id,
+        date: txDate,
+        ticker: txTicker.toUpperCase(),
+        company: comp?.name || txTicker.toUpperCase(),
+        action: txAction,
+        shares,
+        price,
+        brkFees,
+        sst,
+        notes: txNotes,
+      };
+      setState((prev) => ({
+        ...prev,
+        transactions: editingTxId
+          ? prev.transactions.map((t) => (t.id === editingTxId ? nextTx : t))
+          : [...prev.transactions, nextTx],
+      }));
+    } else if (userId) {
+      const payload = {
+        user_id: userId,
+        date: txDate,
+        ticker: txTicker.toUpperCase(),
+        company: comp?.name || txTicker.toUpperCase(),
+        action: txAction,
+        shares,
+        price,
+        brk_fees: brkFees,
+        sst,
+        notes: txNotes,
+      };
+      if (editingTxId) {
+        await supabase
+          .from("psx_transactions")
+          .update(payload)
+          .eq("id", editingTxId)
+          .eq("user_id", userId);
+      } else {
+        await supabase.from("psx_transactions").insert(payload);
+      }
+      await loadFromSupabase();
+    }
 
     setIsTxModalOpen(false);
     setEditingTxId(null);
-    await loadFromSupabase();
     setToastAlert({
       title: editingTxId
         ? `Updated ${txAction} Order (${txTicker})`
         : `Recorded ${txAction} Order (${txTicker})`,
-      subtitle: `${shares.toLocaleString()} shares @ Rs. ${price.toFixed(2)} saved to Supabase.`,
+      subtitle: `${shares.toLocaleString()} shares @ Rs. ${price.toFixed(2)} ${
+        isDemo ? "(Demo Sandbox)" : "saved to your Supabase workspace."
+      }`,
     });
   };
 
   const handleDeleteTransaction = async (id: number) => {
-    await supabase.from("psx_transactions").delete().eq("id", id);
-    await loadFromSupabase();
+    if (!ensureWritableWorkspace()) return;
+    if (isDemo) {
+      setState((prev) => ({
+        ...prev,
+        transactions: prev.transactions.filter((t) => t.id !== id),
+      }));
+      return;
+    }
+    if (userId) {
+      await supabase
+        .from("psx_transactions")
+        .delete()
+        .eq("id", id)
+        .eq("user_id", userId);
+      await loadFromSupabase();
+    }
   };
 
   // Open Add / Edit Dividend Modal
@@ -548,6 +663,7 @@ export default function PortfolioTerminalClient({
 
   const handleSaveDividend = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ensureWritableWorkspace()) return;
     const sharesEligible = parseFloat(divShares) || 0;
     const dps = parseFloat(divDps) || 0;
     const wht = parseFloat(divWht) || 0;
@@ -557,24 +673,56 @@ export default function PortfolioTerminalClient({
     const maxId = state.dividends.reduce((m, d) => Math.max(m, d.id || 0), 0);
     const id = editingDivId ?? maxId + 1;
 
-    await supabase.from("psx_dividends").upsert({
-      id,
-      status: divStatus,
-      payment_date: divPayDate,
-      ticker: divTicker.toUpperCase(),
-      year: String(divYear),
-      term: divTerm,
-      shares_eligible: sharesEligible,
-      dps,
-      wht,
-      zakat,
-      reinvest: divReinvested,
-      reinvest_price: 0,
-    });
+    if (isDemo) {
+      const nextDiv: Dividend = {
+        id,
+        status: divStatus,
+        paymentDate: divPayDate,
+        ticker: divTicker.toUpperCase(),
+        year: String(divYear),
+        term: divTerm,
+        sharesEligible,
+        dps,
+        wht,
+        zakat,
+        reinvest: divReinvested,
+        reinvestPrice: 0,
+      };
+      setState((prev) => ({
+        ...prev,
+        dividends: editingDivId
+          ? prev.dividends.map((d) => (d.id === editingDivId ? nextDiv : d))
+          : [...prev.dividends, nextDiv],
+      }));
+    } else if (userId) {
+      const payload = {
+        user_id: userId,
+        status: divStatus,
+        payment_date: divPayDate,
+        ticker: divTicker.toUpperCase(),
+        year: String(divYear),
+        term: divTerm,
+        shares_eligible: sharesEligible,
+        dps,
+        wht,
+        zakat,
+        reinvest: divReinvested,
+        reinvest_price: 0,
+      };
+      if (editingDivId) {
+        await supabase
+          .from("psx_dividends")
+          .update(payload)
+          .eq("id", editingDivId)
+          .eq("user_id", userId);
+      } else {
+        await supabase.from("psx_dividends").insert(payload);
+      }
+      await loadFromSupabase();
+    }
 
     setIsDivModalOpen(false);
     setEditingDivId(null);
-    await loadFromSupabase();
     setToastAlert({
       title: editingDivId
         ? `Dividend Updated (${divTicker})`
@@ -587,18 +735,30 @@ export default function PortfolioTerminalClient({
 
   // Mark Unpaid Dividend as Paid
   const handleConfirmMarkPaid = async () => {
-    if (!markPaidModalDiv) return;
+    if (!markPaidModalDiv || !ensureWritableWorkspace()) return;
 
-    await supabase
-      .from("psx_dividends")
-      .update({
-        status: "Paid",
-        payment_date: markPaidDate,
-      })
-      .eq("id", markPaidModalDiv.id);
+    if (isDemo) {
+      setState((prev) => ({
+        ...prev,
+        dividends: prev.dividends.map((d) =>
+          d.id === markPaidModalDiv.id
+            ? { ...d, status: "Paid", paymentDate: markPaidDate }
+            : d
+        ),
+      }));
+    } else if (userId) {
+      await supabase
+        .from("psx_dividends")
+        .update({
+          status: "Paid",
+          payment_date: markPaidDate,
+        })
+        .eq("id", markPaidModalDiv.id)
+        .eq("user_id", userId);
+      await loadFromSupabase();
+    }
 
     setMarkPaidModalDiv(null);
-    await loadFromSupabase();
     setToastAlert({
       title: `Dividend Marked as Paid (${markPaidModalDiv.ticker})`,
       subtitle: `Payment date set to ${markPaidDate}.`,
@@ -606,8 +766,22 @@ export default function PortfolioTerminalClient({
   };
 
   const handleDeleteDividend = async (id: number) => {
-    await supabase.from("psx_dividends").delete().eq("id", id);
-    await loadFromSupabase();
+    if (!ensureWritableWorkspace()) return;
+    if (isDemo) {
+      setState((prev) => ({
+        ...prev,
+        dividends: prev.dividends.filter((d) => d.id !== id),
+      }));
+      return;
+    }
+    if (userId) {
+      await supabase
+        .from("psx_dividends")
+        .delete()
+        .eq("id", id)
+        .eq("user_id", userId);
+      await loadFromSupabase();
+    }
   };
 
   const openNewCompanyModal = () => {
@@ -636,11 +810,55 @@ export default function PortfolioTerminalClient({
   // Add or Update PSX Company
   const handleAddCompany = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ensureWritableWorkspace()) return;
     const ticker = (editingCompanyTicker || newCompTicker).trim().toUpperCase();
     if (!ticker) return;
     setIsAddingCompany(true);
     try {
-      if (editingCompanyTicker) {
+      if (isDemo) {
+        if (editingCompanyTicker) {
+          setState((prev) => ({
+            ...prev,
+            companies: prev.companies.map((c) =>
+              c.ticker === editingCompanyTicker
+                ? {
+                    ...c,
+                    name: newCompName.trim() || c.name,
+                    sector: newCompSector.trim() || c.sector,
+                    frequency: newCompFreq,
+                  }
+                : c
+            ),
+          }));
+        } else {
+          setState((prev) => ({
+            ...prev,
+            companies: [
+              ...prev.companies,
+              {
+                ticker,
+                name: newCompName.trim() || `${ticker} Limited`,
+                sector: newCompSector.trim() || "OTHER",
+                frequency: newCompFreq,
+                price: 0,
+                ldcp: 0,
+                change: 0,
+                changePct: 0,
+                pe: "N/A",
+                high52: "N/A",
+                dayRange: "N/A",
+                volume: "0",
+                asOf: "Demo",
+              },
+            ],
+          }));
+        }
+        setIsCompanyModalOpen(false);
+        setEditingCompanyTicker(null);
+        return;
+      }
+
+      if (editingCompanyTicker && userId) {
         await supabase
           .from("psx_companies")
           .update({
@@ -649,7 +867,8 @@ export default function PortfolioTerminalClient({
             frequency: newCompFreq,
             updated_at: new Date().toISOString(),
           })
-          .eq("ticker", editingCompanyTicker);
+          .eq("ticker", editingCompanyTicker)
+          .eq("user_id", userId);
         setIsCompanyModalOpen(false);
         setEditingCompanyTicker(null);
         await loadFromSupabase();
@@ -657,14 +876,18 @@ export default function PortfolioTerminalClient({
           title: `Updated PSX Company (${ticker})`,
           subtitle: `Saved company details and payout cadence to Supabase.`,
         });
-      } else {
-        await supabase.from("psx_companies").upsert({
-          ticker,
-          name: newCompName.trim() || `${ticker} Limited`,
-          sector: newCompSector.trim() || "Pending PSX Sync",
-          frequency: newCompFreq,
-          price: 0,
-        });
+      } else if (userId) {
+        await supabase.from("psx_companies").upsert(
+          {
+            user_id: userId,
+            ticker,
+            name: newCompName.trim() || `${ticker} Limited`,
+            sector: newCompSector.trim() || "Pending PSX Sync",
+            frequency: newCompFreq,
+            price: 0,
+          },
+          { onConflict: "user_id,ticker" }
+        );
         setNewCompTicker("");
         setNewCompName("");
         setNewCompSector("");
@@ -677,6 +900,7 @@ export default function PortfolioTerminalClient({
   };
 
   const handleDeleteCompany = async (ticker: string) => {
+    if (!ensureWritableWorkspace()) return;
     if (
       !window.confirm(
         `Remove ${ticker} from Monitored PSX Companies? Existing transactions/dividends will stay in history.`
@@ -684,17 +908,50 @@ export default function PortfolioTerminalClient({
     ) {
       return;
     }
-    await supabase.from("psx_companies").delete().eq("ticker", ticker);
-    await loadFromSupabase();
-    setToastAlert({
-      title: `Removed PSX Ticker (${ticker})`,
-      subtitle: `${ticker} deleted from monitored companies in Supabase.`,
-    });
+    if (isDemo) {
+      setState((prev) => ({
+        ...prev,
+        companies: prev.companies.filter((c) => c.ticker !== ticker),
+      }));
+      return;
+    }
+    if (userId) {
+      await supabase
+        .from("psx_companies")
+        .delete()
+        .eq("ticker", ticker)
+        .eq("user_id", userId);
+      await loadFromSupabase();
+      setToastAlert({
+        title: `Removed PSX Ticker (${ticker})`,
+        subtitle: `${ticker} deleted from your monitored companies.`,
+      });
+    }
   };
 
-  // Toggle MCB Legacy Cash Adjustment
-  const includeMcbCash = state.settings?.includeLegacyMcbInCashflow !== false;
+  const handleLoadStarterWatchlist = async () => {
+    if (!userId || !ensureWritableWorkspace()) return;
+    setIsSeedingStarter(true);
+    try {
+      const res = await seedStarterWatchlistForUser(userId);
+      if (res.ok) {
+        await syncLivePsx(false);
+      } else {
+        setToastAlert({
+          title: "Could not load starter watchlist",
+          subtitle: res.error || "Unknown error",
+        });
+      }
+    } finally {
+      setIsSeedingStarter(false);
+    }
+  };
+
+  // Toggle MCB Legacy Cash Adjustment (Demo Mode only)
+  const includeMcbCash =
+    isDemo && state.settings?.includeLegacyMcbInCashflow !== false;
   const handleToggleMcb = async () => {
+    if (!isDemo) return;
     const nextVal = !includeMcbCash;
     setState((prev) => ({
       ...prev,
@@ -703,10 +960,6 @@ export default function PortfolioTerminalClient({
         includeLegacyMcbInCashflow: nextVal,
       },
     }));
-    await supabase
-      .from("psx_settings")
-      .update({ include_legacy_mcb_in_cashflow: nextVal })
-      .eq("id", 1);
   };
 
   // Filtered Lists
@@ -867,7 +1120,9 @@ export default function PortfolioTerminalClient({
                   PSX Dividend &amp; Equity Terminal
                 </h1>
                 <span className="text-[10px] font-mono-num uppercase tracking-widest px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-700 dark:text-indigo-300 font-bold">
-                  Rune Edition
+                  {isDemo
+                    ? "Live Demo"
+                    : `${(profile?.plan || "free").toUpperCase()} SaaS`}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -879,11 +1134,15 @@ export default function PortfolioTerminalClient({
                         : "bg-amber-500"
                     }`}
                   />
-                  Supabase Realtime:{" "}
+                  {isDemo ? "Sandbox Mode:" : "Supabase RLS:"}{" "}
                   <strong className="text-emerald-600 dark:text-emerald-400">
-                    {realtimeStatus === "SUBSCRIBED"
+                    {isDemo
+                      ? "Live PSX Feed"
+                      : !schemaReady
+                      ? "Migration Needed"
+                      : realtimeStatus === "SUBSCRIBED"
                       ? "Instant Multi-Device Sync"
-                      : "Connected"}
+                      : "Isolated Workspace"}
                   </strong>
                 </span>
                 <span>•</span>
@@ -950,6 +1209,26 @@ export default function PortfolioTerminalClient({
                 <Moon className="w-4 h-4 text-indigo-600" />
               )}
             </button>
+
+            {isDemo ? (
+              <Link
+                href="/"
+                className="px-3.5 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition"
+              >
+                Create Free Account →
+              </Link>
+            ) : (
+              <button
+                onClick={() => setIsAccountModalOpen(true)}
+                className="rune-pill px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 text-slate-700 dark:text-slate-200 cursor-pointer"
+                title="Account, Plan & Supabase SaaS Setup"
+              >
+                <User className="w-3.5 h-3.5 text-indigo-500" />
+                <span className="max-w-[120px] truncate">
+                  {profile?.fullName || userEmail.split("@")[0] || "Account"}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1009,6 +1288,88 @@ export default function PortfolioTerminalClient({
 
       {/* Main Content Container (Full Screen Width max-w-[1640px]) */}
       <main className="max-w-[1640px] mx-auto px-4 sm:px-6 pt-5 space-y-6">
+        {isDemo && (
+          <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-indigo-500 shrink-0" />
+              <span>
+                <strong>Interactive Live Demo</strong> — Exploring sample PSX
+                portfolio with live market quotes. Edits stay local to your
+                browser session.
+              </span>
+            </div>
+            <Link
+              href="/"
+              className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold"
+            >
+              Create Free SaaS Workspace →
+            </Link>
+          </div>
+        )}
+
+        {!isDemo && !schemaReady && (
+          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-start gap-2.5">
+              <Database className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-amber-700 dark:text-amber-300">
+                  Connect Your Isolated SaaS Supabase Database
+                </div>
+                <p className="text-slate-600 dark:text-slate-300 mt-0.5">
+                  You&apos;re signed in as <strong>{userEmail}</strong>, but the
+                  connected Supabase project hasn&apos;t run{" "}
+                  <code>supabase/saas-schema.sql</code> yet. Run the SQL schema
+                  in your Supabase project and set Vercel env vars to persist
+                  isolated user data.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setIsAccountModalOpen(true)}
+              className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold cursor-pointer"
+            >
+              Open DB Setup Guide
+            </button>
+          </div>
+        )}
+
+        {!isDemo && schemaReady && state.companies.length === 0 && (
+          <div className="rune-card p-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span className="text-[11px] uppercase tracking-widest text-emerald-500 font-bold">
+                Welcome to Your Private PSX Workspace
+              </span>
+              <h2 className="text-lg font-bold mt-0.5">
+                Start by Loading PSX Tickers or Adding Your Own
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Your account is isolated via Supabase Row-Level Security. Load
+                10 popular PSX dividend stocks in one click or add a custom
+                ticker.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleLoadStarterWatchlist}
+                disabled={isSeedingStarter}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Cloud className="w-4 h-4" />
+                {isSeedingStarter
+                  ? "Loading & Syncing PSX..."
+                  : "Load 10 Starter PSX Tickers"}
+              </button>
+              <button
+                onClick={openNewCompanyModal}
+                className="rune-pill px-4 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Custom Ticker
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* 6 Executive KPI Cards (Shown ONLY on Executive Charts & Analytics tab) */}
         {activeTab === "dashboard" && (
           <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
@@ -1095,7 +1456,7 @@ export default function PortfolioTerminalClient({
               {formatPkr(summary.totalUnrealizedPnl, 2)}
             </div>
             <div className="text-xs text-slate-400 mt-1 font-mono-num">
-              Realized (ALTN):{" "}
+              {isDemo ? "Realized (ALTN):" : "Realized P&L:"}{" "}
               <span
                 className={
                   summary.totalRealizedPnl >= 0
@@ -1182,23 +1543,25 @@ export default function PortfolioTerminalClient({
           <div className="rune-card-purple p-4">
             <div className="flex items-center justify-between text-xs text-slate-400">
               <span>Net Out-of-Pocket Cash</span>
-              <button
-                onClick={handleToggleMcb}
-                className={`px-2 py-0.5 rounded text-[10px] font-mono-num font-semibold border cursor-pointer ${
-                  includeMcbCash
-                    ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
-                    : "bg-white/5 border-white/10 text-slate-400"
-                }`}
-                title="Toggle Legacy 225 MCB Shares Sale Credit (Rs. 78,315.33)"
-              >
-                MCB: {includeMcbCash ? "ON" : "OFF"}
-              </button>
+              {isDemo && (
+                <button
+                  onClick={handleToggleMcb}
+                  className={`px-2 py-0.5 rounded text-[10px] font-mono-num font-semibold border cursor-pointer ${
+                    includeMcbCash
+                      ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
+                      : "bg-white/5 border-white/10 text-slate-400"
+                  }`}
+                  title="Toggle Legacy 225 MCB Shares Sale Credit (Rs. 78,315.33)"
+                >
+                  MCB: {includeMcbCash ? "ON" : "OFF"}
+                </button>
+              )}
             </div>
             <div className="font-mono-num text-xl font-bold mt-1.5">
               Rs. {formatPkr(summary.netOutOfPocketCapital, 2)}
             </div>
             <div className="text-[11px] text-slate-400 mt-1 font-mono-num">
-              {includeMcbCash
+              {isDemo && includeMcbCash
                 ? `Includes Rs. ${formatPkr(LEGACY_MCB_SALE.netProceeds, 2)} MCB sale`
                 : "Gross Buy - Sell Cash Flow"}
             </div>
@@ -3082,6 +3445,22 @@ export default function PortfolioTerminalClient({
         announcements={relevantAnnouncements}
         onClose={() => setModalTicker(null)}
       />
+
+      {/* SaaS Account, Plan & Supabase Migration Modal */}
+      {!isDemo && userId && (
+        <SaasAccountModal
+          isOpen={isAccountModalOpen}
+          userEmail={userEmail}
+          userId={userId}
+          profile={profile}
+          schemaReady={schemaReady}
+          onClose={() => setIsAccountModalOpen(false)}
+          onProfileUpdated={(nextProfile) => setProfile(nextProfile)}
+          onSignedOut={() => {
+            if (onSignedOut) onSignedOut();
+          }}
+        />
+      )}
     </div>
   );
 }

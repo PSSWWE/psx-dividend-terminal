@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "PSX Dividend & Portfolio Terminal — Rune Edition",
+  title: "PSX Dividend & Equity Terminal — SaaS",
   description:
-    "Real-Time Pakistan Stock Exchange (PSX) Portfolio, Weighted Average Cost (WAC) Accounting & Automated Dividend Announcement Monitor powered by Next.js & Supabase.",
+    "Multi-Tenant Pakistan Stock Exchange (PSX) Portfolio SaaS: Live Quotes, Weighted Average Cost (WAC) Accounting, 1Y/YTD/EPS Analytics & Dividend Monitoring.",
 };
 
 export default function RootLayout({
