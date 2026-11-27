@@ -104,6 +104,35 @@ function renderPctChangeCell(val: number | null | undefined) {
   );
 }
 
+function getCadenceBadgeStyle(frequency: string): {
+  pill: string;
+  dot: string;
+} {
+  const f = (frequency || "").toLowerCase();
+  if (f.includes("quarter")) {
+    return {
+      pill: "bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-300",
+      dot: "bg-emerald-500",
+    };
+  }
+  if (f.includes("semi")) {
+    return {
+      pill: "bg-cyan-500/12 border-cyan-500/30 text-cyan-700 dark:text-cyan-300",
+      dot: "bg-cyan-500",
+    };
+  }
+  if (f.includes("annual")) {
+    return {
+      pill: "bg-amber-500/12 border-amber-500/30 text-amber-700 dark:text-amber-300",
+      dot: "bg-amber-500",
+    };
+  }
+  return {
+    pill: "bg-slate-500/10 border-slate-500/20 text-slate-600 dark:text-slate-400",
+    dot: "bg-slate-400",
+  };
+}
+
 export default function PortfolioTerminalClient({
   initialState,
 }: {
@@ -2191,10 +2220,8 @@ export default function PortfolioTerminalClient({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
-                    <th className="py-3 px-3">Ticker</th>
-                    <th className="py-3 px-3">Company Name</th>
-                    <th className="py-3 px-3">Sector</th>
-                    <th className="py-3 px-3">Payout Cadence</th>
+                    <th className="py-3 px-3">Ticker / Company</th>
+                    <th className="py-3 px-3">Sector / Payout</th>
                     <th className="py-3 px-3 text-right">Live PSX Price</th>
                     <th className="py-3 px-3 text-right">Day Change</th>
                     <th className="py-3 px-3 text-right">1Y Change</th>
@@ -2205,25 +2232,46 @@ export default function PortfolioTerminalClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5 text-xs">
-                  {analytics.positions.map((p) => (
+                  {analytics.positions.map((p) => {
+                    const cadenceStyle = getCadenceBadgeStyle(p.frequency);
+                    return (
                     <tr
                       key={p.ticker}
                       onClick={() => setModalTicker(p.ticker)}
-                      className="data-row cursor-pointer"
+                      className="data-row cursor-pointer transition-colors"
                     >
-                      <td className="py-2.5 px-3 font-mono-num font-bold text-indigo-400">
-                        {p.ticker}
+                      <td className="py-3 px-3">
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-500/12 dark:bg-indigo-500/20 border border-indigo-500/25 font-mono-num font-bold text-indigo-700 dark:text-indigo-300 text-xs tracking-wide">
+                              {p.ticker}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200 truncate max-w-[230px]">
+                            {p.name}
+                          </span>
+                        </div>
                       </td>
-                      <td className="py-2.5 px-3 font-medium">{p.name}</td>
-                      <td className="py-2.5 px-3 text-slate-400">{p.sector}</td>
-                      <td className="py-2.5 px-3 text-slate-300">
-                        {p.frequency}
+                      <td className="py-3 px-3">
+                        <div className="flex flex-col items-start gap-1">
+                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300 truncate max-w-[220px]">
+                            {p.sector}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${cadenceStyle.pill}`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${cadenceStyle.dot}`}
+                            />
+                            {p.frequency || "None"}
+                          </span>
+                        </div>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono-num font-bold text-emerald-300">
+                      <td className="py-3 px-3 text-right font-mono-num font-bold text-emerald-600 dark:text-emerald-300 whitespace-nowrap">
                         Rs. {p.livePrice.toFixed(2)}
                       </td>
                       <td
-                        className={`py-2.5 px-3 text-right font-mono-num ${
+                        className={`py-3 px-3 text-right font-mono-num whitespace-nowrap ${
                           p.dayChange >= 0
                             ? "text-emerald-400"
                             : "text-rose-400"
@@ -2236,17 +2284,18 @@ export default function PortfolioTerminalClient({
                       </td>
                       {renderPctChangeCell(p.change1yPct)}
                       {renderPctChangeCell(p.ytdChangePct)}
-                      <td className="py-2.5 px-3 text-right font-mono-num text-slate-400">
+                      <td className="py-3 px-3 text-right font-mono-num text-slate-400 whitespace-nowrap">
                         {p.high52 || "—"}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono-num text-slate-300">
+                      <td className="py-3 px-3 text-right font-mono-num text-slate-300 whitespace-nowrap">
                         {p.pe || "N/A"}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono-num font-semibold">
+                      <td className="py-3 px-3 text-right font-mono-num font-semibold whitespace-nowrap">
                         {p.shares.toLocaleString()}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
