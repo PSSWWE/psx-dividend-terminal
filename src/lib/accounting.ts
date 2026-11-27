@@ -59,11 +59,7 @@ export interface MonthlyRecord {
   reinvValue: number;
 }
 
-export function computePortfolioAnalytics(
-  state: PortfolioState,
-  options?: { includeLegacyMcb?: boolean }
-) {
-  const allowLegacyMcb = options?.includeLegacyMcb === true;
+export function computePortfolioAnalytics(state: PortfolioState) {
   const companyMap = new Map(state.companies.map((c) => [c.ticker, c]));
 
   const sortedTxns = [...(state.transactions || [])].sort((a, b) => {
@@ -83,7 +79,7 @@ export function computePortfolioAnalytics(
   for (const c of state.companies || []) {
     const sym = (c.ticker || "").trim().toUpperCase();
     if (!sym) continue;
-    const legacySh = allowLegacyMcb && sym === "MCB" ? 225 : 0;
+    const legacySh = sym === "MCB" ? 225 : 0;
     posMap.set(sym, {
       ticker: sym,
       name: c.name || sym,
@@ -191,7 +187,7 @@ export function computePortfolioAnalytics(
     let pos = posMap.get(sym);
     if (!pos) {
       const fallbackComp = companyMap.get(sym);
-      const legacySh = allowLegacyMcb && sym === "MCB" ? 225 : 0;
+      const legacySh = sym === "MCB" ? 225 : 0;
       pos = {
         ticker: sym,
         name: tx.company || fallbackComp?.name || sym,
@@ -682,8 +678,7 @@ export function computePortfolioAnalytics(
     };
   });
 
-  const includeLegacy =
-    allowLegacyMcb && state.settings?.includeLegacyMcbInCashflow !== false;
+  const includeLegacy = state.settings?.includeLegacyMcbInCashflow !== false;
   const effectiveSellInflow = includeLegacy
     ? totalSellCashInflowAll
     : totalSellCashInflowExLegacy;

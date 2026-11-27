@@ -1,149 +1,45 @@
-import { NextRequest, NextResponse } from "next/server";
-import { createAuthedSupabaseClient } from "@/lib/supabase";
+import { NextResponse } from "next/server";
+import { supabase } from "@/lib/supabase";
 import {
   scrapePsxCompany,
   KNOWN_PSX_ANNOUNCED_DIVIDENDS,
 } from "@/lib/psx-scraper";
-import seedData from "@/data/seed-portfolio.json";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-export async function GET(req: NextRequest) {
-  return handleSync(req);
+export async function GET() {
+  return handleSync();
 }
 
-export async function POST(req: NextRequest) {
-  return handleSync(req);
+export async function POST() {
+  return handleSync();
 }
 
-async function handleSync(req: NextRequest) {
+async function handleSync() {
   const startedAt = Date.now();
   try {
-    const isDemo = req.nextUrl.searchParams.get("demo") === "1";
-    const authHeader = req.headers.get("authorization");
-    const accessToken = authHeader?.startsWith("Bearer ")
-      ? authHeader.slice(7).trim()
-      : undefined;
-
-    const db = createAuthedSupabaseClient(accessToken);
-
-    // Demo mode: scrape live PSX quotes without writing to Supabase
-    if (isDemo) {
-      const demoTickers = (seedData.companies || []).map((c) => ({
-        ticker: c.ticker,
-        name: c.name,
-        frequency: c.frequency || "Quarterly",
-      }));
-      const scrapedResults = await Promise.all(
-        demoTickers.map((c) => scrapePsxCompany(c.ticker))
-      );
-      const clientCompanies = scrapedResults
-        .filter((res): res is NonNullable<typeof res> => Boolean(res))
-        .map((res) => {
-          const meta = demoTickers.find((m) => m.ticker === res.ticker);
-          return {
-            ticker: res.ticker,
-            name: meta?.name || res.name || res.ticker,
-            frequency: meta?.frequency || "Quarterly",
-            price: res.price,
-            ldcp: res.ldcp,
-            change: res.change,
-            changePct: res.changePct,
-            change1yPct: res.change1yPct ?? null,
-            ytdChangePct: res.ytdChangePct ?? null,
-            sector: res.sector,
-            pe: res.pe,
-            eps: res.eps ?? "N/A",
-            high52: res.high52,
-            dayRange: res.dayRange,
-            volume: res.volume,
-            asOf: res.asOf,
-          };
-        });
-
-      return NextResponse.json({
-        ok: true,
-        demo: true,
-        syncedAt: new Date().toISOString(),
-        durationMs: Date.now() - startedAt,
-        updatedCount: clientCompanies.length,
-        companies: clientCompanies,
-        autoQueuedDividends: [],
-        newDividendAnnouncements: [],
-      });
-    }
-
-    let userId: string | null = null;
-    if (accessToken) {
-      const { data: userRes } = await db.auth.getUser(accessToken);
-      userId = userRes?.user?.id ?? null;
-    }
-
-    // Require an authenticated user for SaaS DB sync unless running on legacy single-tenant schema
-    const compQuery = userId
-      ? db
-          .from("psx_companies")
-          .select("ticker, name, frequency")
-          .eq("user_id", userId)
-      : db.from("psx_companies").select("ticker, name, frequency");
-
-    const txQuery = userId
-      ? db
-          .from("psx_transactions")
-          .select("ticker, action, shares")
-          .eq("user_id", userId)
-      : db.from("psx_transactions").select("ticker, action, shares");
-
-    const divQuery = userId
-      ? db
-          .from("psx_dividends")
-          .select("ticker, payment_date, status, dps, term, year")
-          .eq("user_id", userId)
-      : db
-          .from("psx_dividends")
-          .select("ticker, payment_date, status, dps, term, year");
-
-    const annQuery = userId
-      ? db
-          .from("psx_announcements")
-          .select("id, added_to_dividends")
-          .eq("user_id", userId)
-      : db.from("psx_announcements").select("id, added_to_dividends");
-
+    // 1. Fetch companies, transactions, dividends, and existing announcement IDs in ONE parallel roundtrip
     const [compRes, txRes, divRes, annRes] = await Promise.all([
-      compQuery,
-      txQuery,
-      divQuery,
-      annQuery,
+      supabase.from("psx_companies").select("ticker, name, frequency"),
+      supabase.from("psx_transactions").select("ticker, action, shares"),
+      supabase
+        .from("psx_dividends")
+        .select("ticker, payment_date, status, dps, term, year"),
+      supabase.from("psx_announcements").select("id, added_to_dividends"),
     ]);
 
-    if (compRes.error) {
-      const msg = compRes.error.message || "Query error";
-      if (msg.toLowerCase().includes("user_id")) {
-        return NextResponse.json({
-          ok: false,
-          schemaReady: false,
-          error: "Multi-tenant SaaS schema not installed yet in Supabase.",
-        });
-      }
-      return NextResponse.json({ ok: false, error: msg }, { status: 500 });
-    }
-
     const companies = compRes.data || [];
-    if (companies.length === 0) {
-      return NextResponse.json({
-        ok: true,
-        syncedAt: new Date().toISOString(),
-        durationMs: Date.now() - startedAt,
-        updatedCount: 0,
-        companies: [],
-        autoQueuedDividends: [],
-        newDividendAnnouncements: [],
-      });
+    if (compRes.error || companies.length === 0) {
+      return NextResponse.json(
+        { ok: false, error: compRes.error?.message || "No companies found" },
+        { status: 500 }
+      );
     }
 
+    // Compute exact active shares per ticker (including MCB 225 legacy shares)
     const activeSharesMap = new Map<string, number>();
+    activeSharesMap.set("MCB", 225);
     for (const tx of txRes.data || []) {
       const cur = activeSharesMap.get(tx.ticker) || 0;
       const sh = Math.abs(Number(tx.shares) || 0);
@@ -153,6 +49,7 @@ async function handleSync(req: NextRequest) {
       );
     }
 
+    // Added tickers: only search dividend announcements for tickers that exist in user's portfolio!
     const addedTickers = new Set<string>();
     for (const [ticker, shares] of activeSharesMap.entries()) {
       if (shares > 0) addedTickers.add(ticker);
@@ -161,6 +58,7 @@ async function handleSync(req: NextRequest) {
       if (tx.ticker) addedTickers.add(tx.ticker);
     }
 
+    // 2. Scrape live data from PSX for all companies (to update live price quotes)
     const scrapedResults = await Promise.all(
       companies.map((c) => scrapePsxCompany(c.ticker))
     );
@@ -168,14 +66,30 @@ async function handleSync(req: NextRequest) {
     const nowIso = new Date().toISOString();
     const companyMetaMap = new Map(companies.map((c) => [c.ticker, c]));
 
-    const companyUpsertRows: Record<string, unknown>[] = [];
+    const companyUpsertRows: {
+      ticker: string;
+      name: string;
+      frequency: string;
+      price: number;
+      ldcp: number;
+      change: number;
+      change_pct: number;
+      sector: string;
+      pe: string;
+      high52: string;
+      day_range: string;
+      volume: string;
+      as_of: string;
+      updated_at: string;
+    }[] = [];
+
     for (const res of scrapedResults) {
       if (!res) continue;
       const meta = companyMetaMap.get(res.ticker);
-      const row: Record<string, unknown> = {
+      companyUpsertRows.push({
         ticker: res.ticker,
         name: meta?.name || res.name || res.ticker,
-        frequency: meta?.frequency || "Quarterly",
+        frequency: meta?.frequency || "Qtr",
         price: res.price,
         ldcp: res.ldcp,
         change: res.change,
@@ -187,11 +101,10 @@ async function handleSync(req: NextRequest) {
         volume: res.volume,
         as_of: res.asOf,
         updated_at: nowIso,
-      };
-      if (userId) row.user_id = userId;
-      companyUpsertRows.push(row);
+      });
     }
 
+    // 3. Process announcements ONLY for added tickers!
     const candidateAnnouncements: {
       id: string;
       ticker: string;
@@ -203,9 +116,10 @@ async function handleSync(req: NextRequest) {
       parsedYear: string;
     }[] = [];
 
+    // A) Scraped announcements for added tickers ONLY
     for (const res of scrapedResults) {
       if (!res) continue;
-      if (!addedTickers.has(res.ticker)) continue;
+      if (!addedTickers.has(res.ticker)) continue; // STRICTLY ONLY SEARCH ADDED TICKERS!
       const activeShares = activeSharesMap.get(res.ticker) || 0;
       if (activeShares <= 0) continue;
 
@@ -225,17 +139,19 @@ async function handleSync(req: NextRequest) {
       }
     }
 
+    // B) Known announced corporate dividend registry for added tickers
     for (const known of KNOWN_PSX_ANNOUNCED_DIVIDENDS) {
-      if (!addedTickers.has(known.ticker)) continue;
+      if (!addedTickers.has(known.ticker)) continue; // STRICTLY ONLY ADDED TICKERS!
       const activeShares = activeSharesMap.get(known.ticker) || 0;
       if (activeShares <= 0) continue;
 
       const alreadyInCandidates = candidateAnnouncements.some(
         (c) =>
           c.ticker === known.ticker &&
-          (c.id === known.announcementId ||
-            (c.parsedTerm === known.term && c.parsedYear === known.year))
+          c.parsedTerm.toUpperCase() === known.term.toUpperCase() &&
+          c.parsedYear === known.year
       );
+
       if (!alreadyInCandidates) {
         candidateAnnouncements.push({
           id: known.announcementId,
@@ -250,9 +166,40 @@ async function handleSync(req: NextRequest) {
       }
     }
 
-    const existingDivs = divRes.data || [];
-    const newDivInsertRows: Record<string, unknown>[] = [];
-    const newAnnUpsertRows: Record<string, unknown>[] = [];
+    // 4. Compare candidate announcements against psx_dividends in Supabase
+    // If an announced dividend for an added ticker is NOT present in psx_dividends (e.g. deleted or newly announced),
+    // sync brings it back / queues it into psx_dividends as Unpaid!
+    const existingDivs = [...(divRes.data || [])];
+    const newDivInsertRows: {
+      payment_date: string;
+      ticker: string;
+      year: string;
+      term: string;
+      shares_eligible: number;
+      status: string;
+      announcement_date: string;
+      expected_payment_date: string;
+      dps: number;
+      wht: number;
+      zakat: number;
+      reinvest: string;
+      reinvest_price: number;
+      announcement_id: string;
+    }[] = [];
+
+    const newAnnUpsertRows: {
+      id: string;
+      ticker: string;
+      announcement_date: string;
+      title: string;
+      pdf_url: string;
+      is_dividend: boolean;
+      parsed_dps: number | null;
+      parsed_term: string;
+      parsed_year: string;
+      notified: boolean;
+      added_to_dividends: boolean;
+    }[] = [];
 
     for (const ann of candidateAnnouncements) {
       const activeShares = activeSharesMap.get(ann.ticker) || 0;
@@ -280,7 +227,7 @@ async function handleSync(req: NextRequest) {
         const gross = activeShares * ann.parsedDps;
         const wht = Math.round(gross * 0.15);
 
-        const divRow: Record<string, unknown> = {
+        newDivInsertRows.push({
           payment_date:
             ann.announcementDate || new Date().toISOString().slice(0, 10),
           ticker: ann.ticker,
@@ -296,11 +243,9 @@ async function handleSync(req: NextRequest) {
           reinvest: "No",
           reinvest_price: 0,
           announcement_id: ann.id,
-        };
-        if (userId) divRow.user_id = userId;
-        newDivInsertRows.push(divRow);
+        });
 
-        const annRow: Record<string, unknown> = {
+        newAnnUpsertRows.push({
           id: ann.id,
           ticker: ann.ticker,
           announcement_date: ann.announcementDate,
@@ -312,9 +257,7 @@ async function handleSync(req: NextRequest) {
           parsed_year: ann.parsedYear,
           notified: false,
           added_to_dividends: true,
-        };
-        if (userId) annRow.user_id = userId;
-        newAnnUpsertRows.push(annRow);
+        });
 
         existingDivs.push({
           ticker: ann.ticker,
@@ -327,48 +270,46 @@ async function handleSync(req: NextRequest) {
       }
     }
 
+    // 5. Bulk DB Writes
     const dbWrites: PromiseLike<unknown>[] = [];
     if (companyUpsertRows.length > 0) {
       dbWrites.push(
-        db.from("psx_companies").upsert(companyUpsertRows, {
-          onConflict: userId ? "user_id,ticker" : "ticker",
-        })
+        supabase
+          .from("psx_companies")
+          .upsert(companyUpsertRows, { onConflict: "ticker" })
       );
     }
     if (newAnnUpsertRows.length > 0) {
       dbWrites.push(
-        db.from("psx_announcements").upsert(newAnnUpsertRows, {
-          onConflict: userId ? "user_id,id" : "id",
-        })
+        supabase
+          .from("psx_announcements")
+          .upsert(newAnnUpsertRows, { onConflict: "id" })
       );
     }
     if (newDivInsertRows.length > 0) {
-      dbWrites.push(db.from("psx_dividends").insert(newDivInsertRows));
+      dbWrites.push(supabase.from("psx_dividends").insert(newDivInsertRows));
     }
     await Promise.all(dbWrites);
-
-    // Silence unused variable warning if annRes wasn't iterated
-    void annRes;
 
     const clientCompanies = companyUpsertRows.map((r) => {
       const scraped = scrapedResults.find((s) => s && s.ticker === r.ticker);
       return {
-        ticker: r.ticker as string,
-        name: r.name as string,
-        frequency: r.frequency as string,
-        price: r.price as number,
-        ldcp: r.ldcp as number,
-        change: r.change as number,
-        changePct: r.change_pct as number,
+        ticker: r.ticker,
+        name: r.name,
+        frequency: r.frequency,
+        price: r.price,
+        ldcp: r.ldcp,
+        change: r.change,
+        changePct: r.change_pct,
         change1yPct: scraped?.change1yPct ?? null,
         ytdChangePct: scraped?.ytdChangePct ?? null,
-        sector: r.sector as string,
-        pe: r.pe as string,
+        sector: r.sector,
+        pe: r.pe,
         eps: scraped?.eps ?? "N/A",
-        high52: r.high52 as string,
-        dayRange: r.day_range as string,
-        volume: r.volume as string,
-        asOf: r.as_of as string,
+        high52: r.high52,
+        dayRange: r.day_range,
+        volume: r.volume,
+        asOf: r.as_of,
       };
     });
 
@@ -385,7 +326,7 @@ async function handleSync(req: NextRequest) {
         dps: d.dps,
         shares: d.shares_eligible,
         wht: d.wht,
-        net: Number(d.shares_eligible) * Number(d.dps) - Number(d.wht),
+        net: d.shares_eligible * d.dps - d.wht,
       })),
       newDividendAnnouncements: newAnnUpsertRows.map((a) => ({
         id: a.id,
