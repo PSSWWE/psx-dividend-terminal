@@ -84,24 +84,20 @@ function formatYmLabel(ym: string): string {
   return `${MONTH_SHORT[mIdx]} ${yr}`;
 }
 
-function renderPctChangeCell(val: number | null | undefined) {
+function formatPctDisplay(val: number | null | undefined): {
+  text: string;
+  colorClass: string;
+} {
   if (val === null || val === undefined || Number.isNaN(val)) {
-    return (
-      <td className="py-2.5 px-3 text-right font-mono-num text-slate-400">
-        N/A
-      </td>
-    );
+    return { text: "N/A", colorClass: "text-slate-400" };
   }
-  return (
-    <td
-      className={`py-2.5 px-3 text-right font-mono-num ${
-        val >= 0 ? "text-emerald-400" : "text-rose-400"
-      }`}
-    >
-      {val >= 0 ? "+" : ""}
-      {val.toFixed(2)}%
-    </td>
-  );
+  return {
+    text: `${val >= 0 ? "+" : ""}${val.toFixed(2)}%`,
+    colorClass:
+      val >= 0
+        ? "text-emerald-600 dark:text-emerald-400"
+        : "text-rose-600 dark:text-rose-400",
+  };
 }
 
 function renderGrowthBadge(growthPct: number | null | undefined) {
@@ -249,9 +245,13 @@ export default function PortfolioTerminalClient({
   const [divZakat, setDivZakat] = useState<string>("0");
   const [divReinvested, setDivReinvested] = useState<"Yes" | "No">("No");
 
-  // New Company Form State
+  // Add / Edit Company Form State
+  const [editingCompanyTicker, setEditingCompanyTicker] = useState<string | null>(
+    null
+  );
   const [newCompTicker, setNewCompTicker] = useState<string>("");
   const [newCompName, setNewCompName] = useState<string>("");
+  const [newCompSector, setNewCompSector] = useState<string>("");
   const [newCompFreq, setNewCompFreq] = useState<string>("Quarterly");
   const [isAddingCompany, setIsAddingCompany] = useState<boolean>(false);
 
@@ -610,27 +610,86 @@ export default function PortfolioTerminalClient({
     await loadFromSupabase();
   };
 
-  // Add New PSX Company
+  const openNewCompanyModal = () => {
+    setEditingCompanyTicker(null);
+    setNewCompTicker("");
+    setNewCompName("");
+    setNewCompSector("");
+    setNewCompFreq("Quarterly");
+    setIsCompanyModalOpen(true);
+  };
+
+  const openEditCompanyModal = (company: {
+    ticker: string;
+    name: string;
+    sector: string;
+    frequency: string;
+  }) => {
+    setEditingCompanyTicker(company.ticker);
+    setNewCompTicker(company.ticker);
+    setNewCompName(company.name || "");
+    setNewCompSector(company.sector || "");
+    setNewCompFreq(company.frequency || "Quarterly");
+    setIsCompanyModalOpen(true);
+  };
+
+  // Add or Update PSX Company
   const handleAddCompany = async (e: React.FormEvent) => {
     e.preventDefault();
-    const ticker = newCompTicker.trim().toUpperCase();
+    const ticker = (editingCompanyTicker || newCompTicker).trim().toUpperCase();
     if (!ticker) return;
     setIsAddingCompany(true);
     try {
-      await supabase.from("psx_companies").upsert({
-        ticker,
-        name: newCompName.trim() || `${ticker} Limited`,
-        sector: "Pending PSX Sync",
-        frequency: newCompFreq,
-        price: 0,
-      });
-      setNewCompTicker("");
-      setNewCompName("");
-      setIsCompanyModalOpen(false);
-      await syncLivePsx(false);
+      if (editingCompanyTicker) {
+        await supabase
+          .from("psx_companies")
+          .update({
+            name: newCompName.trim() || `${ticker} Limited`,
+            sector: newCompSector.trim() || "OTHER",
+            frequency: newCompFreq,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("ticker", editingCompanyTicker);
+        setIsCompanyModalOpen(false);
+        setEditingCompanyTicker(null);
+        await loadFromSupabase();
+        setToastAlert({
+          title: `Updated PSX Company (${ticker})`,
+          subtitle: `Saved company details and payout cadence to Supabase.`,
+        });
+      } else {
+        await supabase.from("psx_companies").upsert({
+          ticker,
+          name: newCompName.trim() || `${ticker} Limited`,
+          sector: newCompSector.trim() || "Pending PSX Sync",
+          frequency: newCompFreq,
+          price: 0,
+        });
+        setNewCompTicker("");
+        setNewCompName("");
+        setNewCompSector("");
+        setIsCompanyModalOpen(false);
+        await syncLivePsx(false);
+      }
     } finally {
       setIsAddingCompany(false);
     }
+  };
+
+  const handleDeleteCompany = async (ticker: string) => {
+    if (
+      !window.confirm(
+        `Remove ${ticker} from Monitored PSX Companies? Existing transactions/dividends will stay in history.`
+      )
+    ) {
+      return;
+    }
+    await supabase.from("psx_companies").delete().eq("ticker", ticker);
+    await loadFromSupabase();
+    setToastAlert({
+      title: `Removed PSX Ticker (${ticker})`,
+      subtitle: `${ticker} deleted from monitored companies in Supabase.`,
+    });
   };
 
   // Toggle MCB Legacy Cash Adjustment
@@ -1202,7 +1261,7 @@ export default function PortfolioTerminalClient({
                   </button>
 
                   <button
-                    onClick={() => setIsCompanyModalOpen(true)}
+                    onClick={openNewCompanyModal}
                     className="rune-pill px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 text-emerald-300 border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -2267,15 +2326,15 @@ export default function PortfolioTerminalClient({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
-                  onClick={() => setIsCompanyModalOpen(true)}
-                  className="rune-pill px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 text-emerald-300 border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 cursor-pointer"
+                  onClick={openNewCompanyModal}
+                  className="rune-pill px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300 border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Add New PSX Ticker
                 </button>
                 <button
                   onClick={handleExportJson}
-                  className="rune-pill px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 text-indigo-300 border-indigo-500/40 bg-indigo-500/10 cursor-pointer"
+                  className="rune-pill px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 text-indigo-700 dark:text-indigo-300 border-indigo-500/40 bg-indigo-500/10 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download JSON Backup
@@ -2283,46 +2342,46 @@ export default function PortfolioTerminalClient({
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            <div className="w-full overflow-x-hidden">
+              <table className="w-full text-left border-collapse table-auto">
                 <thead>
-                  <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
-                    <th className="py-3 px-3">Ticker / Company</th>
-                    <th className="py-3 px-3">Sector / Payout</th>
-                    <th className="py-3 px-3 text-right">Live PSX Price</th>
-                    <th className="py-3 px-3 text-right">Day Change</th>
-                    <th className="py-3 px-3 text-right">1Y Change</th>
-                    <th className="py-3 px-3 text-right">YTD Change</th>
-                    <th className="py-3 px-3 text-right">52-Week Range</th>
-                    <th className="py-3 px-3 text-right">EPS</th>
-                    <th className="py-3 px-3 text-right">P/E Ratio</th>
-                    <th className="py-3 px-3 text-right">Active Shares</th>
+                  <tr className="border-b border-slate-200 dark:border-white/10 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <th className="py-3 px-2.5">Ticker / Company</th>
+                    <th className="py-3 px-2">Sector / Payout</th>
+                    <th className="py-3 px-2 text-right">Live PSX Price</th>
+                    <th className="py-3 px-2 text-right">1Y / YTD Change</th>
+                    <th className="py-3 px-2 text-right">52W Range</th>
+                    <th className="py-3 px-2 text-right">EPS / P/E</th>
+                    <th className="py-3 px-2 text-right">Active Shares</th>
+                    <th className="py-3 px-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/5 text-xs">
+                <tbody className="divide-y divide-slate-200/70 dark:divide-white/5 text-xs">
                   {analytics.positions.map((p) => {
                     const cadenceStyle = getCadenceBadgeStyle(p.frequency);
+                    const y1 = formatPctDisplay(p.change1yPct);
+                    const ytd = formatPctDisplay(p.ytdChangePct);
                     return (
                     <tr
                       key={p.ticker}
                       onClick={() => setModalTicker(p.ticker)}
                       className="data-row cursor-pointer transition-colors"
                     >
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-2.5">
                         <div className="flex flex-col gap-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-500/12 dark:bg-indigo-500/20 border border-indigo-500/25 font-mono-num font-bold text-indigo-700 dark:text-indigo-300 text-xs tracking-wide">
                               {p.ticker}
                             </span>
                           </div>
-                          <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200 truncate max-w-[230px]">
+                          <span className="text-[11px] font-medium text-slate-800 dark:text-slate-100 truncate max-w-[215px]">
                             {p.name}
                           </span>
                         </div>
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-2">
                         <div className="flex flex-col items-start gap-1">
-                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300 truncate max-w-[220px]">
+                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300 truncate max-w-[205px]">
                             {p.sector}
                           </span>
                           <span
@@ -2335,40 +2394,87 @@ export default function PortfolioTerminalClient({
                           </span>
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-right font-mono-num font-bold text-emerald-600 dark:text-emerald-300 whitespace-nowrap">
-                        Rs. {p.livePrice.toFixed(2)}
+                      <td className="py-3 px-2 text-right">
+                        <div className="inline-flex flex-col items-end">
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 font-mono-num font-bold text-emerald-700 dark:text-emerald-300">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            Rs. {p.livePrice.toFixed(2)}
+                          </span>
+                          <span
+                            className={`text-[10px] font-mono-num mt-0.5 ${
+                              p.dayChange >= 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-rose-600 dark:text-rose-400"
+                            }`}
+                          >
+                            {p.dayChange >= 0 ? "+" : ""}
+                            {p.dayChange.toFixed(2)} (
+                            {p.dayChangePct >= 0 ? "+" : ""}
+                            {p.dayChangePct.toFixed(2)}%)
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-2 text-right font-mono-num">
+                        <div className={`font-bold ${y1.colorClass}`}>
+                          1Y: {y1.text}
+                        </div>
+                        <div className={`text-[10px] font-semibold mt-0.5 ${ytd.colorClass}`}>
+                          YTD: {ytd.text}
+                        </div>
+                      </td>
+                      <td className="py-3 px-2 text-right font-mono-num">
+                        <div className="font-semibold text-slate-700 dark:text-slate-200">
+                          {p.high52 || "—"}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Vol: {p.volume || "0"}
+                        </div>
+                      </td>
+                      <td className="py-3 px-2 text-right font-mono-num">
+                        <div
+                          className={`font-bold ${
+                            p.eps && p.eps !== "N/A"
+                              ? "text-indigo-700 dark:text-indigo-300"
+                              : "text-slate-400"
+                          }`}
+                        >
+                          {p.eps && p.eps !== "N/A" ? `EPS Rs. ${p.eps}` : "EPS N/A"}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          P/E: {p.pe || "N/A"}
+                        </div>
+                      </td>
+                      <td className="py-3 px-2 text-right font-mono-num">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md border font-bold text-xs ${
+                            p.shares > 0
+                              ? "bg-slate-900/5 dark:bg-white/10 border-slate-300/60 dark:border-white/15 text-slate-800 dark:text-white"
+                              : "bg-slate-500/5 border-slate-300/40 dark:border-white/10 text-slate-400"
+                          }`}
+                        >
+                          {p.shares.toLocaleString()} sh
+                        </span>
                       </td>
                       <td
-                        className={`py-3 px-3 text-right font-mono-num whitespace-nowrap ${
-                          p.dayChange >= 0
-                            ? "text-emerald-400"
-                            : "text-rose-400"
-                        }`}
+                        className="py-3 px-2.5 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        {p.dayChange >= 0 ? "+" : ""}
-                        {p.dayChange.toFixed(2)} (
-                        {p.dayChangePct >= 0 ? "+" : ""}
-                        {p.dayChangePct.toFixed(2)}%)
-                      </td>
-                      {renderPctChangeCell(p.change1yPct)}
-                      {renderPctChangeCell(p.ytdChangePct)}
-                      <td className="py-3 px-3 text-right font-mono-num text-slate-400 whitespace-nowrap">
-                        {p.high52 || "—"}
-                      </td>
-                      <td
-                        className={`py-3 px-3 text-right font-mono-num whitespace-nowrap ${
-                          p.eps && p.eps !== "N/A"
-                            ? "text-slate-700 dark:text-slate-200 font-medium"
-                            : "text-slate-400"
-                        }`}
-                      >
-                        {p.eps && p.eps !== "N/A" ? `Rs. ${p.eps}` : "N/A"}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-num text-slate-300 whitespace-nowrap">
-                        {p.pe || "N/A"}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-num font-semibold whitespace-nowrap">
-                        {p.shares.toLocaleString()}
+                        <button
+                          type="button"
+                          onClick={() => openEditCompanyModal(p)}
+                          className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 hover:bg-indigo-500/10 transition cursor-pointer mr-1"
+                          title={`Edit ${p.ticker}`}
+                        >
+                          <Edit3 className="w-3.5 h-3.5 inline" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCompany(p.ticker)}
+                          className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
+                          title={`Delete ${p.ticker}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5 inline" />
+                        </button>
                       </td>
                     </tr>
                     );
@@ -2842,12 +2948,15 @@ export default function PortfolioTerminalClient({
       )}
 
       {/* ========================================================= */}
-      {/* POPUP MODAL 4: ADD NEW PSX COMPANY                        */}
+      {/* POPUP MODAL 4: ADD / EDIT PSX COMPANY                     */}
       {/* ========================================================= */}
       {isCompanyModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
-          onClick={() => setIsCompanyModalOpen(false)}
+          onClick={() => {
+            setIsCompanyModalOpen(false);
+            setEditingCompanyTicker(null);
+          }}
         >
           <div
             className="rune-card w-full max-w-md p-6"
@@ -2856,14 +2965,21 @@ export default function PortfolioTerminalClient({
             <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-4">
               <div>
                 <span className="text-[11px] uppercase tracking-widest text-emerald-400 font-semibold">
-                  Auto-Scraped from PSX Portal
+                  {editingCompanyTicker
+                    ? "Supabase Cloud Directory"
+                    : "Auto-Scraped from PSX Portal"}
                 </span>
                 <h3 className="text-base font-bold mt-0.5">
-                  Add New PSX Company
+                  {editingCompanyTicker
+                    ? `Edit PSX Company (${editingCompanyTicker})`
+                    : "Add New PSX Company"}
                 </h3>
               </div>
               <button
-                onClick={() => setIsCompanyModalOpen(false)}
+                onClick={() => {
+                  setIsCompanyModalOpen(false);
+                  setEditingCompanyTicker(null);
+                }}
                 className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -2882,13 +2998,16 @@ export default function PortfolioTerminalClient({
                     setNewCompTicker(e.target.value.toUpperCase())
                   }
                   placeholder="LUCK"
-                  className="rune-input w-full px-3 py-2 font-mono-num uppercase"
+                  disabled={Boolean(editingCompanyTicker)}
+                  className="rune-input w-full px-3 py-2 font-mono-num uppercase disabled:opacity-60"
                   required
                 />
               </div>
               <div>
                 <label className="block text-slate-400 mb-1">
-                  Company Name (Optional — Auto-Scraped)
+                  {editingCompanyTicker
+                    ? "Company Name"
+                    : "Company Name (Optional — Auto-Scraped)"}
                 </label>
                 <input
                   type="text"
@@ -2898,6 +3017,18 @@ export default function PortfolioTerminalClient({
                   className="rune-input w-full px-3 py-2"
                 />
               </div>
+              {editingCompanyTicker && (
+                <div>
+                  <label className="block text-slate-400 mb-1">Sector</label>
+                  <input
+                    type="text"
+                    value={newCompSector}
+                    onChange={(e) => setNewCompSector(e.target.value)}
+                    placeholder="CEMENT"
+                    className="rune-input w-full px-3 py-2"
+                  />
+                </div>
+              )}
               <div>
                 <label className="block text-slate-400 mb-1">
                   Dividend Cadence
@@ -2910,12 +3041,16 @@ export default function PortfolioTerminalClient({
                   <option value="Quarterly">Quarterly</option>
                   <option value="Semi-Annual">Semi-Annual</option>
                   <option value="Annual">Annual</option>
+                  <option value="None">None</option>
                 </select>
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsCompanyModalOpen(false)}
+                  onClick={() => {
+                    setIsCompanyModalOpen(false);
+                    setEditingCompanyTicker(null);
+                  }}
                   className="rune-pill px-4 py-2 text-xs text-slate-400 cursor-pointer"
                 >
                   Cancel
@@ -2927,7 +3062,11 @@ export default function PortfolioTerminalClient({
                 >
                   <Cloud className="w-4 h-4" />
                   {isAddingCompany
-                    ? "Scraping PSX..."
+                    ? editingCompanyTicker
+                      ? "Saving..."
+                      : "Scraping PSX..."
+                    : editingCompanyTicker
+                    ? "Save Company Changes"
                     : "Add & Sync Live Price"}
                 </button>
               </div>
