@@ -291,21 +291,26 @@ async function handleSync() {
     }
     await Promise.all(dbWrites);
 
-    const clientCompanies = companyUpsertRows.map((r) => ({
-      ticker: r.ticker,
-      name: r.name,
-      frequency: r.frequency,
-      price: r.price,
-      ldcp: r.ldcp,
-      change: r.change,
-      changePct: r.change_pct,
-      sector: r.sector,
-      pe: r.pe,
-      high52: r.high52,
-      dayRange: r.day_range,
-      volume: r.volume,
-      asOf: r.as_of,
-    }));
+    const clientCompanies = companyUpsertRows.map((r) => {
+      const scraped = scrapedResults.find((s) => s && s.ticker === r.ticker);
+      return {
+        ticker: r.ticker,
+        name: r.name,
+        frequency: r.frequency,
+        price: r.price,
+        ldcp: r.ldcp,
+        change: r.change,
+        changePct: r.change_pct,
+        change1yPct: scraped?.change1yPct ?? null,
+        ytdChangePct: scraped?.ytdChangePct ?? null,
+        sector: r.sector,
+        pe: r.pe,
+        high52: r.high52,
+        dayRange: r.day_range,
+        volume: r.volume,
+        asOf: r.as_of,
+      };
+    });
 
     return NextResponse.json({
       ok: true,

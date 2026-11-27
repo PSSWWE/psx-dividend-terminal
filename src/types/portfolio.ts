@@ -6,6 +6,8 @@ export interface Company {
   ldcp: number;
   change: number;
   changePct: number;
+  change1yPct?: number | null;
+  ytdChangePct?: number | null;
   sector: string;
   pe: string;
   high52: string;
@@ -101,6 +103,8 @@ export interface PositionSummary {
   ldcp: number;
   dayChange: number;
   dayChangePct: number;
+  change1yPct?: number | null;
+  ytdChangePct?: number | null;
   marketValue: number;
   unrealizedPnl: number;
   unrealizedPnlPct: number;

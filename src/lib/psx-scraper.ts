@@ -7,6 +7,8 @@ export interface ScrapedCompanyData {
   ldcp: number;
   change: number;
   changePct: number;
+  change1yPct: number | null;
+  ytdChangePct: number | null;
   sector: string;
   pe: string;
   high52: string;
@@ -23,6 +25,138 @@ function cleanRangeText(raw: string): string {
     return `${nums[0]} — ${nums[1]}`;
   }
   return raw.replace(/\s+/g, " ").trim() || "N/A";
+}
+
+function parsePercentValue(raw?: string): number | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/,/g, "").trim();
+  if (
+    !cleaned ||
+    /^n\/?a$/i.test(cleaned) ||
+    cleaned === "--" ||
+    cleaned === "-"
+  ) {
+    return null;
+  }
+  const match = cleaned.match(/[+-]?\d+(?:\.\d+)?/);
+  if (!match) return null;
+  const num = parseFloat(match[0]);
+  return Number.isFinite(num) ? Number(num.toFixed(2)) : null;
+}
+
+export interface PsxPerformanceMetrics {
+  change1yPct: number | null;
+  ytdChangePct: number | null;
+}
+
+export async function fetchPsxEodPerformance(
+  ticker: string,
+  currentPrice?: number
+): Promise<PsxPerformanceMetrics> {
+  const sym = ticker.trim().toUpperCase();
+  const url = `https://dps.psx.com.pk/timeseries/eod/${encodeURIComponent(sym)}`;
+
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(3500),
+      cache: "no-store",
+    });
+
+    if (!res.ok) return { change1yPct: null, ytdChangePct: null };
+    const json = (await res.json()) as { data?: unknown[] };
+    const rawRows = Array.isArray(json?.data) ? json.data : [];
+    if (rawRows.length === 0) return { change1yPct: null, ytdChangePct: null };
+
+    const points: { tsMs: number; close: number }[] = [];
+    for (const row of rawRows) {
+      if (!Array.isArray(row) || row.length < 2) continue;
+      const rawTs = Number(row[0]);
+      // Support both [ts, open, high, low, close, vol] and [ts, close, vol, open]
+      const rawClose = row.length >= 5 ? Number(row[4]) : Number(row[1]);
+      if (!Number.isFinite(rawTs) || !Number.isFinite(rawClose) || rawClose <= 0) {
+        continue;
+      }
+      const tsMs = rawTs > 1e12 ? rawTs : rawTs * 1000;
+      points.push({ tsMs, close: rawClose });
+    }
+
+    if (points.length === 0) return { change1yPct: null, ytdChangePct: null };
+    points.sort((a, b) => a.tsMs - b.tsMs);
+
+    const latestClose =
+      currentPrice && currentPrice > 0
+        ? currentPrice
+        : points[points.length - 1].close;
+
+    // 1-Year Change: baseline from ~365 days ago (allow up to 15 days newer if near 1Y listing)
+    const target1yMs = Date.now() - 365 * 86400 * 1000;
+    let base1yPoint: { tsMs: number; close: number } | null = null;
+    for (const p of points) {
+      if (p.tsMs <= target1yMs) {
+        base1yPoint = p;
+      } else {
+        break;
+      }
+    }
+    if (!base1yPoint && points[0].tsMs - target1yMs <= 15 * 86400 * 1000) {
+      base1yPoint = points[0];
+    }
+    const change1yPct =
+      base1yPoint && base1yPoint.close > 0
+        ? Number(
+            (((latestClose - base1yPoint.close) / base1yPoint.close) * 100).toFixed(2)
+          )
+        : null;
+
+    // YTD Change: baseline is last trading close before Jan 1 (PKT), or first close of current year
+    const pktNow = new Date(Date.now() + 5 * 3600 * 1000);
+    const jan1UtcMs = Date.UTC(pktNow.getUTCFullYear(), 0, 1) - 5 * 3600 * 1000;
+    let baseYtdPoint: { tsMs: number; close: number } | null = null;
+    for (const p of points) {
+      if (p.tsMs < jan1UtcMs) {
+        baseYtdPoint = p;
+      } else {
+        if (!baseYtdPoint) baseYtdPoint = p;
+        break;
+      }
+    }
+    const ytdChangePct =
+      baseYtdPoint && baseYtdPoint.close > 0
+        ? Number(
+            (
+              ((latestClose - baseYtdPoint.close) / baseYtdPoint.close) *
+              100
+            ).toFixed(2)
+          )
+        : null;
+
+    return { change1yPct, ytdChangePct };
+  } catch {
+    return { change1yPct: null, ytdChangePct: null };
+  }
+}
+
+export async function fetchPsxPerformanceMap(
+  companies: { ticker: string; price?: number }[]
+): Promise<Record<string, PsxPerformanceMetrics>> {
+  const entries = await Promise.all(
+    companies.map(async (c) => {
+      const sym = (c.ticker || "").trim().toUpperCase();
+      if (!sym) return null;
+      const metrics = await fetchPsxEodPerformance(sym, c.price);
+      return [sym, metrics] as const;
+    })
+  );
+  const map: Record<string, PsxPerformanceMetrics> = {};
+  for (const item of entries) {
+    if (item) map[item[0]] = item[1];
+  }
+  return map;
 }
 
 function stripTags(html: string): string {
@@ -304,6 +438,11 @@ export async function scrapePsxCompany(
     );
     const peKey = Object.keys(statsMap).find((k) => k.includes("P/E"));
     const volKey = Object.keys(statsMap).find((k) => k.includes("VOLUME"));
+    const oneYearKey = Object.keys(statsMap).find(
+      (k) =>
+        k.includes("1-YEAR") || k.includes("1 YEAR") || k.includes("1Y CHANGE")
+    );
+    const ytdKey = Object.keys(statsMap).find((k) => k.includes("YTD"));
 
     const high52 = high52Key ? cleanRangeText(statsMap[high52Key]) : "N/A";
     const dayRange = dayRangeKey
@@ -311,6 +450,16 @@ export async function scrapePsxCompany(
       : "N/A";
     const pe = peKey ? statsMap[peKey] : "N/A";
     const volume = volKey ? statsMap[volKey] : "0";
+    let change1yPct = oneYearKey
+      ? parsePercentValue(statsMap[oneYearKey])
+      : null;
+    let ytdChangePct = ytdKey ? parsePercentValue(statsMap[ytdKey]) : null;
+
+    if (change1yPct === null || ytdChangePct === null) {
+      const eodPerf = await fetchPsxEodPerformance(sym, price);
+      if (change1yPct === null) change1yPct = eodPerf.change1yPct;
+      if (ytdChangePct === null) ytdChangePct = eodPerf.ytdChangePct;
+    }
 
     // Parse announcements section (only keep actionable dividend announcements)
     const announcements: PsxAnnouncement[] = [];
@@ -360,6 +509,8 @@ export async function scrapePsxCompany(
       ldcp,
       change,
       changePct,
+      change1yPct,
+      ytdChangePct,
       sector,
       pe,
       high52,

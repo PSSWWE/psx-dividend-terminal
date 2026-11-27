@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { fetchPortfolioFromSupabase } from "@/lib/db-service";
 import {
@@ -84,11 +84,48 @@ function formatYmLabel(ym: string): string {
   return `${MONTH_SHORT[mIdx]} ${yr}`;
 }
 
+function renderPctChangeCell(val: number | null | undefined) {
+  if (val === null || val === undefined || Number.isNaN(val)) {
+    return (
+      <td className="py-2.5 px-3 text-right font-mono-num text-slate-400">
+        N/A
+      </td>
+    );
+  }
+  return (
+    <td
+      className={`py-2.5 px-3 text-right font-mono-num ${
+        val >= 0 ? "text-emerald-400" : "text-rose-400"
+      }`}
+    >
+      {val >= 0 ? "+" : ""}
+      {val.toFixed(2)}%
+    </td>
+  );
+}
+
 export default function PortfolioTerminalClient({
   initialState,
 }: {
   initialState: PortfolioState;
 }) {
+  const perfMapRef = useRef<
+    Record<string, { change1yPct: number | null; ytdChangePct: number | null }>
+  >(
+    Object.fromEntries(
+      (initialState.companies || [])
+        .filter(
+          (c) => c.change1yPct !== undefined || c.ytdChangePct !== undefined
+        )
+        .map((c) => [
+          c.ticker.toUpperCase(),
+          {
+            change1yPct: c.change1yPct ?? null,
+            ytdChangePct: c.ytdChangePct ?? null,
+          },
+        ])
+    )
+  );
   const [state, setState] = useState<PortfolioState>(initialState);
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
   const [theme, setTheme] = useState<"dark" | "light">("light");
@@ -185,6 +222,16 @@ export default function PortfolioTerminalClient({
     try {
       const cloudState = await fetchPortfolioFromSupabase();
       if (cloudState && cloudState.companies.length > 0) {
+        cloudState.companies = cloudState.companies.map((c) => {
+          const perf = perfMapRef.current[c.ticker.toUpperCase()];
+          return perf
+            ? {
+                ...c,
+                change1yPct: perf.change1yPct,
+                ytdChangePct: perf.ytdChangePct,
+              }
+            : c;
+        });
         setState(cloudState);
       }
     } catch (e) {
@@ -200,6 +247,16 @@ export default function PortfolioTerminalClient({
         const res = await fetch("/api/psx/sync");
         const data = await res.json();
         if (data.ok) {
+          if (Array.isArray(data.companies)) {
+            for (const c of data.companies) {
+              if (c?.ticker) {
+                perfMapRef.current[String(c.ticker).toUpperCase()] = {
+                  change1yPct: c.change1yPct ?? null,
+                  ytdChangePct: c.ytdChangePct ?? null,
+                };
+              }
+            }
+          }
           await loadFromSupabase();
           const count =
             data.quotesUpdated ??
@@ -2140,6 +2197,8 @@ export default function PortfolioTerminalClient({
                     <th className="py-3 px-3">Payout Cadence</th>
                     <th className="py-3 px-3 text-right">Live PSX Price</th>
                     <th className="py-3 px-3 text-right">Day Change</th>
+                    <th className="py-3 px-3 text-right">1Y Change</th>
+                    <th className="py-3 px-3 text-right">YTD Change</th>
                     <th className="py-3 px-3 text-right">52-Week Range</th>
                     <th className="py-3 px-3 text-right">P/E Ratio</th>
                     <th className="py-3 px-3 text-right">Active Shares</th>
@@ -2175,6 +2234,8 @@ export default function PortfolioTerminalClient({
                         {p.dayChangePct >= 0 ? "+" : ""}
                         {p.dayChangePct.toFixed(2)}%)
                       </td>
+                      {renderPctChangeCell(p.change1yPct)}
+                      {renderPctChangeCell(p.ytdChangePct)}
                       <td className="py-2.5 px-3 text-right font-mono-num text-slate-400">
                         {p.high52 || "—"}
                       </td>

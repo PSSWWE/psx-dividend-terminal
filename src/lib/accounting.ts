@@ -97,6 +97,14 @@ export function computePortfolioAnalytics(state: PortfolioState) {
       ldcp: Number(c.ldcp) || Number(c.price) || 0,
       dayChange: Number(c.change) || 0,
       dayChangePct: Number(c.changePct) || 0,
+      change1yPct:
+        c.change1yPct !== undefined && c.change1yPct !== null
+          ? Number(c.change1yPct)
+          : null,
+      ytdChangePct:
+        c.ytdChangePct !== undefined && c.ytdChangePct !== null
+          ? Number(c.ytdChangePct)
+          : null,
       marketValue: 0,
       unrealizedPnl: 0,
       unrealizedPnlPct: 0,
