@@ -122,6 +122,9 @@ export interface PositionSummary {
   currentYieldYear: number;
   prevYieldPct: number;
   prevYieldYear: number;
+  currentAnnualDps?: number;
+  prevAnnualDps?: number;
+  divGrowthPct?: number | null;
   weightPct: number;
   high52: string;
   dayRange: string;

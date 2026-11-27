@@ -1208,7 +1208,8 @@ export default function PortfolioTerminalClient({
                       <th className="py-3 px-3 text-right">Unrealized P&amp;L</th>
                       <th className="py-3 px-3 text-right">Net Dividends</th>
                       <th className="py-3 px-3 text-right">Total Return</th>
-                      <th className="py-3 px-3 text-right">Div Yield % / Growth</th>
+                      <th className="py-3 px-3 text-right">Dividend Growth</th>
+                      <th className="py-3 px-3 text-right">Div Yield %</th>
                       <th className="py-3 px-3 text-right">YoC %</th>
                     </tr>
                   </thead>
@@ -1302,6 +1303,40 @@ export default function PortfolioTerminalClient({
                             ({pos.totalReturnPct >= 0 ? "+" : ""}
                             {pos.totalReturnPct.toFixed(2)}%)
                           </div>
+                        </td>
+                        <td
+                          className="py-3 px-3 text-right whitespace-nowrap"
+                          title={
+                            pos.divGrowthPct !== null &&
+                            pos.divGrowthPct !== undefined &&
+                            pos.prevAnnualDps
+                              ? `FY ${pos.currentYieldYear || "Current"}: Rs. ${(pos.currentAnnualDps ?? 0).toFixed(2)}/sh vs FY ${pos.prevYieldYear || "Prior"}: Rs. ${pos.prevAnnualDps.toFixed(2)}/sh`
+                              : "Requires paid dividends in both current and previous fiscal years"
+                          }
+                        >
+                          {pos.divGrowthPct !== null &&
+                          pos.divGrowthPct !== undefined ? (
+                            <div className="inline-flex flex-col items-end">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-md border font-mono-num font-bold text-xs ${
+                                  pos.divGrowthPct >= 0
+                                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+                                    : "bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400"
+                                }`}
+                              >
+                                {pos.divGrowthPct >= 0 ? "+" : ""}
+                                {pos.divGrowthPct.toFixed(2)}%
+                              </span>
+                              <span className="text-[10px] font-mono-num text-slate-400 mt-0.5">
+                                Rs. {(pos.prevAnnualDps ?? 0).toFixed(2)} →{" "}
+                                {(pos.currentAnnualDps ?? 0).toFixed(2)}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-xs font-mono-num text-slate-400">
+                              —
+                            </span>
+                          )}
                         </td>
                         <td
                           className="py-3 px-3 text-right"
@@ -1429,6 +1464,30 @@ export default function PortfolioTerminalClient({
                               ({fTotalReturnPct >= 0 ? "+" : ""}
                               {fTotalReturnPct.toFixed(2)}%)
                             </div>
+                          </td>
+                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                            {fPrevDivYieldPct > 0 ? (() => {
+                              const fGrowthPct =
+                                ((fDivYieldPct - fPrevDivYieldPct) /
+                                  fPrevDivYieldPct) *
+                                100;
+                              return (
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-md border font-mono-num font-bold text-xs ${
+                                    fGrowthPct >= 0
+                                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+                                      : "bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400"
+                                  }`}
+                                >
+                                  {fGrowthPct >= 0 ? "+" : ""}
+                                  {fGrowthPct.toFixed(2)}%
+                                </span>
+                              );
+                            })() : (
+                              <span className="text-xs font-mono-num text-slate-400">
+                                —
+                              </span>
+                            )}
                           </td>
                           <td className="py-3.5 px-3 text-right">
                             <div className="inline-flex flex-col items-end">

@@ -225,8 +225,18 @@ export function computePortfolioAnalytics(state: PortfolioState) {
         high52: "N/A",
         dayRange: "N/A",
         volume: "0",
-        pe: "N/A",
-        asOf: "",
+        pe: fallbackComp?.pe || "N/A",
+        eps: (() => {
+          if (fallbackComp?.eps && fallbackComp.eps !== "N/A") {
+            return fallbackComp.eps;
+          }
+          const peNum = parseFloat(String(fallbackComp?.pe || "").replace(/,/g, ""));
+          const pr = Number(fallbackComp?.price || tx.price) || 0;
+          return Number.isFinite(peNum) && peNum > 0 && pr > 0
+            ? (pr / peNum).toFixed(2)
+            : "N/A";
+        })(),
+        asOf: fallbackComp?.asOf || "",
         lots: [],
       };
       posMap.set(sym, pos);
@@ -492,6 +502,12 @@ export function computePortfolioAnalytics(state: PortfolioState) {
       pos.costBasis > 0 ? (pos.netDividendsPaid / pos.costBasis) * 100 : 0;
     const annualDps = annualDpsMap.get(pos.ticker) || 0;
     const prevAnnualDps = prevAnnualDpsMap.get(pos.ticker) || 0;
+    pos.currentAnnualDps = Number(annualDps.toFixed(2));
+    pos.prevAnnualDps = Number(prevAnnualDps.toFixed(2));
+    pos.divGrowthPct =
+      prevAnnualDps > 0
+        ? Number((((annualDps - prevAnnualDps) / prevAnnualDps) * 100).toFixed(2))
+        : null;
     pos.currentYieldPct =
       pos.livePrice > 0 ? (annualDps / pos.livePrice) * 100 : 0;
     pos.currentYieldYear = currentFiscalYearMap.get(pos.ticker) || 0;
