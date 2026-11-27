@@ -63,9 +63,11 @@ export async function fetchPsxEodPerformance(
       headers: {
         "User-Agent":
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        Accept: "application/json",
+        Accept: "application/json, text/javascript, */*; q=0.01",
+        Referer: `https://dps.psx.com.pk/company/${encodeURIComponent(sym)}`,
+        "X-Requested-With": "XMLHttpRequest",
       },
-      signal: AbortSignal.timeout(3500),
+      signal: AbortSignal.timeout(5000),
       cache: "no-store",
     });
 
@@ -418,17 +420,22 @@ export async function scrapePsxCompany(
       ? stripTags(dateMatch[1]).replace(/^\^\s*/, "")
       : `Synced ${new Date().toLocaleTimeString()}`;
 
-    // Parse stats_item blocks independently so nested divs cannot bleed across items
+    // Parse stats_item blocks independently so nested divs or extra classes cannot break matching
     const statsMap: Record<string, string> = {};
-    const statsChunks = html.split(/<div\s+class="stats_item"[^>]*>/i).slice(1);
+    const statsChunks = html
+      .split(/<div[^>]*class="[^"]*\bstats_item\b[^"]*"[^>]*>/i)
+      .slice(1);
     for (const rawChunk of statsChunks) {
       const chunk = rawChunk.slice(0, 800);
       const itemMatch = chunk.match(
-        /<div\s+class="stats_label"[^>]*>([\s\S]*?)<div\s+class="stats_value"[^>]*>([\s\S]*?)<\/div>/i
+        /<div[^>]*class="[^"]*\bstats_label\b[^"]*"[^>]*>([\s\S]*?)<div[^>]*class="[^"]*\bstats_value\b[^"]*"[^>]*>([\s\S]*)$/i
       );
       if (!itemMatch) continue;
       const label = stripTags(itemMatch[1]).toUpperCase();
-      const val = stripTags(itemMatch[2]);
+      const rawValBlock = itemMatch[2].split(
+        /<\/div>\s*<\/div>|<\/section>|<div[^>]*class="[^"]*\b(?:company|quote|tabs|panel|stats_)/i
+      )[0];
+      const val = stripTags(rawValBlock);
       if (label) {
         statsMap[label] = val;
       }
