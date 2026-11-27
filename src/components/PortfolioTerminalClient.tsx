@@ -104,6 +104,26 @@ function renderPctChangeCell(val: number | null | undefined) {
   );
 }
 
+function renderGrowthBadge(growthPct: number | null | undefined) {
+  if (growthPct === null || growthPct === undefined || Number.isNaN(growthPct)) {
+    return (
+      <span className="text-xs font-mono-num text-slate-400">—</span>
+    );
+  }
+  return (
+    <span
+      className={`inline-flex items-center px-2 py-0.5 rounded-md border font-mono-num font-bold text-xs ${
+        growthPct >= 0
+          ? "bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
+          : "bg-rose-500/12 border-rose-500/30 text-rose-600 dark:text-rose-400"
+      }`}
+    >
+      {growthPct >= 0 ? "+" : ""}
+      {growthPct.toFixed(2)}%
+    </span>
+  );
+}
+
 function getCadenceBadgeStyle(frequency: string): {
   pill: string;
   dot: string;
@@ -1191,69 +1211,77 @@ export default function PortfolioTerminalClient({
                 </div>
               </div>
 
-              {/* Full-Width Holdings Table with Read-Only Live PSX Price */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
+              {/* Full-Width Holdings Table (No Horizontal Scrollbar, Prominent Highlighted Columns) */}
+              <div className="w-full overflow-x-hidden">
+                <table className="w-full text-left border-collapse table-auto">
                   <thead>
-                    <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
-                      <th className="py-3 px-3">Ticker / Company</th>
-                      <th className="py-3 px-3 text-right">Shares</th>
-                      <th className="py-3 px-3 text-right">WAC Basis</th>
-                      <th className="py-3 px-3 text-right">Total Cost</th>
-                      <th className="py-3 px-3 text-right">
-                        Live PSX Price
-                      </th>
-                      <th className="py-3 px-3 text-right">Market Value</th>
-                      <th className="py-3 px-3 text-right">Weight %</th>
-                      <th className="py-3 px-3 text-right">Unrealized P&amp;L</th>
-                      <th className="py-3 px-3 text-right">Net Dividends</th>
-                      <th className="py-3 px-3 text-right">Total Return</th>
-                      <th className="py-3 px-3 text-right">Dividend Growth</th>
-                      <th className="py-3 px-3 text-right">Div Yield %</th>
-                      <th className="py-3 px-3 text-right">YoC %</th>
+                    <tr className="border-b border-slate-200 dark:border-white/10 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <th className="py-3 px-2.5">Ticker / Company</th>
+                      <th className="py-3 px-2 text-right">Shares / WAC</th>
+                      <th className="py-3 px-2 text-right">Value / Cost</th>
+                      <th className="py-3 px-2 text-right">Live PSX Price</th>
+                      <th className="py-3 px-2 text-right">Unrealized P&amp;L</th>
+                      <th className="py-3 px-2 text-right">Net Dividends</th>
+                      <th className="py-3 px-2 text-right">Total Return</th>
+                      <th className="py-3 px-2 text-right">Dividend Growth</th>
+                      <th className="py-3 px-2.5 text-right">Div Yield %</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/5 text-xs">
+                  <tbody className="divide-y divide-slate-200/70 dark:divide-white/5 text-xs">
                     {filteredHoldings.map((pos) => (
                       <tr
                         key={pos.ticker}
                         onClick={() => setModalTicker(pos.ticker)}
                         className="data-row cursor-pointer transition-colors"
                       >
-                        <td className="py-3 px-3">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono-num font-bold text-indigo-400 text-sm">
-                              {pos.ticker}
-                            </span>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-slate-400">
-                              {pos.sector}
+                        <td className="py-3 px-2.5">
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-500/12 dark:bg-indigo-500/20 border border-indigo-500/25 font-mono-num font-bold text-indigo-700 dark:text-indigo-300 text-xs tracking-wide">
+                                {pos.ticker}
+                              </span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-400 truncate max-w-[115px]">
+                                {pos.sector}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-medium text-slate-800 dark:text-slate-100 truncate max-w-[205px]">
+                              {pos.name}
                             </span>
                           </div>
-                          <div className="text-[11px] text-slate-400 truncate max-w-[230px]">
-                            {pos.name}
+                        </td>
+                        <td className="py-3 px-2 text-right font-mono-num">
+                          <div className="font-bold text-slate-800 dark:text-slate-100">
+                            {pos.shares.toLocaleString()} sh
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            WAC: Rs. {formatPkr(pos.wac, 2)}
                           </div>
                         </td>
-                        <td className="py-3 px-3 text-right font-mono-num font-semibold whitespace-nowrap">
-                          {pos.shares.toLocaleString()}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono-num text-slate-300 whitespace-nowrap">
-                          Rs. {formatPkr(pos.wac, 2)}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono-num text-slate-300 whitespace-nowrap">
-                          Rs. {formatPkr(pos.costBasis, 2)}
+                        <td className="py-3 px-2 text-right font-mono-num">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              Rs. {formatPkr(pos.marketValue, 2)}
+                            </span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-semibold">
+                              {pos.weightPct.toFixed(1)}%
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            Cost: Rs. {formatPkr(pos.costBasis, 2)}
+                          </div>
                         </td>
                         {/* Strictly Read-Only Live Price Badge */}
-                        <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <td className="py-3 px-2 text-right">
                           <div className="inline-flex flex-col items-end">
-                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 font-mono-num font-bold text-emerald-300 whitespace-nowrap">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 font-mono-num font-bold text-emerald-700 dark:text-emerald-300">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                               Rs. {formatPkr(pos.livePrice, 2)}
                             </span>
                             <span
-                              className={`text-[10px] font-mono-num mt-0.5 whitespace-nowrap ${
+                              className={`text-[10px] font-mono-num mt-0.5 ${
                                 pos.dayChange >= 0
-                                  ? "text-emerald-400"
-                                  : "text-rose-400"
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : "text-rose-600 dark:text-rose-400"
                               }`}
                             >
                               {pos.dayChange >= 0 ? "+" : ""}
@@ -1263,49 +1291,60 @@ export default function PortfolioTerminalClient({
                             </span>
                           </div>
                         </td>
-                        <td className="py-3 px-3 text-right font-mono-num font-semibold whitespace-nowrap">
-                          Rs. {formatPkr(pos.marketValue, 2)}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono-num text-slate-300 whitespace-nowrap">
-                          {pos.weightPct.toFixed(2)}%
-                        </td>
-                        <td
-                          className={`py-3 px-3 text-right font-mono-num font-semibold whitespace-nowrap ${
-                            pos.unrealizedPnl >= 0
-                              ? "text-emerald-400"
-                              : "text-rose-400"
-                          }`}
-                        >
-                          <div>
+                        <td className="py-3 px-2 text-right font-mono-num">
+                          <div
+                            className={`font-bold ${
+                              pos.unrealizedPnl >= 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-rose-600 dark:text-rose-400"
+                            }`}
+                          >
                             {pos.unrealizedPnl >= 0 ? "+" : ""}Rs.{" "}
                             {formatPkr(pos.unrealizedPnl, 2)}
                           </div>
-                          <div className="text-[10px]">
-                            ({pos.unrealizedPnlPct >= 0 ? "+" : ""}
-                            {pos.unrealizedPnlPct.toFixed(2)}%)
+                          <div
+                            className={`text-[10px] font-semibold mt-0.5 ${
+                              pos.unrealizedPnlPct >= 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-rose-600 dark:text-rose-400"
+                            }`}
+                          >
+                            {pos.unrealizedPnlPct >= 0 ? "+" : ""}
+                            {pos.unrealizedPnlPct.toFixed(2)}%
                           </div>
                         </td>
-                        <td className="py-3 px-3 text-right font-mono-num text-amber-400 font-semibold whitespace-nowrap">
-                          Rs. {formatPkr(pos.netDividendsPaid, 2)}
+                        <td className="py-3 px-2 text-right font-mono-num">
+                          <div className="font-bold text-amber-600 dark:text-amber-400">
+                            Rs. {formatPkr(pos.netDividendsPaid, 2)}
+                          </div>
+                          <div className="text-[10px] font-semibold text-amber-700/80 dark:text-amber-300/80 mt-0.5">
+                            YoC: {pos.yieldOnCostPct.toFixed(2)}%
+                          </div>
                         </td>
-                        <td
-                          className={`py-3 px-3 text-right font-mono-num font-bold whitespace-nowrap ${
-                            pos.totalReturn >= 0
-                              ? "text-emerald-400"
-                              : "text-rose-400"
-                          }`}
-                        >
-                          <div>
+                        <td className="py-3 px-2 text-right font-mono-num">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-md border font-bold text-xs ${
+                              pos.totalReturn >= 0
+                                ? "bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
+                                : "bg-rose-500/12 border-rose-500/30 text-rose-600 dark:text-rose-400"
+                            }`}
+                          >
                             {pos.totalReturn >= 0 ? "+" : ""}Rs.{" "}
                             {formatPkr(pos.totalReturn, 2)}
-                          </div>
-                          <div className="text-[10px] font-normal">
-                            ({pos.totalReturnPct >= 0 ? "+" : ""}
-                            {pos.totalReturnPct.toFixed(2)}%)
+                          </span>
+                          <div
+                            className={`text-[10px] font-semibold mt-0.5 ${
+                              pos.totalReturnPct >= 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-rose-600 dark:text-rose-400"
+                            }`}
+                          >
+                            {pos.totalReturnPct >= 0 ? "+" : ""}
+                            {pos.totalReturnPct.toFixed(2)}%
                           </div>
                         </td>
                         <td
-                          className="py-3 px-3 text-right whitespace-nowrap"
+                          className="py-3 px-2 text-right"
                           title={
                             pos.divGrowthPct !== null &&
                             pos.divGrowthPct !== undefined &&
@@ -1314,32 +1353,19 @@ export default function PortfolioTerminalClient({
                               : "Requires paid dividends in both current and previous fiscal years"
                           }
                         >
-                          {pos.divGrowthPct !== null &&
-                          pos.divGrowthPct !== undefined ? (
-                            <div className="inline-flex flex-col items-end">
-                              <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-md border font-mono-num font-bold text-xs ${
-                                  pos.divGrowthPct >= 0
-                                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
-                                    : "bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400"
-                                }`}
-                              >
-                                {pos.divGrowthPct >= 0 ? "+" : ""}
-                                {pos.divGrowthPct.toFixed(2)}%
-                              </span>
-                              <span className="text-[10px] font-mono-num text-slate-400 mt-0.5">
-                                Rs. {(pos.prevAnnualDps ?? 0).toFixed(2)} →{" "}
-                                {(pos.currentAnnualDps ?? 0).toFixed(2)}
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-xs font-mono-num text-slate-400">
-                              —
-                            </span>
-                          )}
+                          <div className="inline-flex flex-col items-end">
+                            {renderGrowthBadge(pos.divGrowthPct)}
+                            {pos.divGrowthPct !== null &&
+                              pos.divGrowthPct !== undefined && (
+                                <span className="text-[10px] font-mono-num text-slate-500 dark:text-slate-400 mt-0.5">
+                                  Rs. {(pos.prevAnnualDps ?? 0).toFixed(2)} →{" "}
+                                  {(pos.currentAnnualDps ?? 0).toFixed(2)}
+                                </span>
+                              )}
+                          </div>
                         </td>
                         <td
-                          className="py-3 px-3 text-right"
+                          className="py-3 px-2.5 text-right"
                           title={
                             pos.prevYieldPct > 0 && pos.prevYieldYear
                               ? `Current (${pos.currentYieldYear || "FY"}): ${pos.currentYieldPct.toFixed(2)}% vs Previous (${pos.prevYieldYear}): ${pos.prevYieldPct.toFixed(2)}% (${pos.currentYieldPct - pos.prevYieldPct >= 0 ? "+" : ""}${(pos.currentYieldPct - pos.prevYieldPct).toFixed(2)}%)`
@@ -1347,31 +1373,28 @@ export default function PortfolioTerminalClient({
                           }
                         >
                           <div className="inline-flex flex-col items-end">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 font-mono-num font-bold text-cyan-400 whitespace-nowrap">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-cyan-500/12 border border-cyan-500/30 font-mono-num font-bold text-cyan-700 dark:text-cyan-400">
                               {pos.currentYieldPct.toFixed(2)}%
                             </span>
                             {pos.prevYieldPct > 0 ? (() => {
                               const diff = pos.currentYieldPct - pos.prevYieldPct;
                               return (
                                 <span
-                                  className={`text-[10px] font-mono-num font-semibold mt-0.5 whitespace-nowrap ${
-                                    diff >= 0 ? "text-emerald-400" : "text-rose-400"
+                                  className={`text-[10px] font-mono-num font-semibold mt-0.5 ${
+                                    diff >= 0
+                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      : "text-rose-600 dark:text-rose-400"
                                   }`}
                                 >
-                                  {pos.prevYieldPct.toFixed(2)}% (
-                                  {diff >= 0 ? "+" : ""}
-                                  {diff.toFixed(2)}%)
+                                  Prior: {pos.prevYieldPct.toFixed(2)}%
                                 </span>
                               );
                             })() : (
-                              <span className="text-[10px] font-mono-num text-slate-500 mt-0.5">
+                              <span className="text-[10px] font-mono-num text-slate-400 mt-0.5">
                                 —
                               </span>
                             )}
                           </div>
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono-num text-amber-300 font-semibold whitespace-nowrap">
-                          {pos.yieldOnCostPct.toFixed(2)}%
                         </td>
                       </tr>
                     ))}
@@ -1408,33 +1431,37 @@ export default function PortfolioTerminalClient({
                         fCost > 0 ? (fUnrealized / fCost) * 100 : 0;
                       const fTotalReturnPct =
                         fCost > 0 ? (fTotalReturn / fCost) * 100 : 0;
+                      const fGrowthPct =
+                        fPrevDivYieldPct > 0
+                          ? ((fDivYieldPct - fPrevDivYieldPct) / fPrevDivYieldPct) *
+                            100
+                          : null;
 
                       return (
-                        <tr className="border-t-2 border-white/15 text-xs font-mono-num font-bold bg-white/[0.02]">
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            TOTAL ({filteredHoldings.length} ACTIVE HOLDINGS)
+                        <tr className="border-t-2 border-slate-200 dark:border-white/15 text-xs font-mono-num font-bold bg-slate-100/70 dark:bg-white/[0.02]">
+                          <td className="py-3.5 px-2.5">
+                            TOTAL ({filteredHoldings.length} ACTIVE)
                           </td>
-                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                            {fShares.toLocaleString()}
+                          <td className="py-3.5 px-2 text-right">
+                            <div>{fShares.toLocaleString()} sh</div>
+                            <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                              All Lots
+                            </div>
                           </td>
-                          <td className="py-3.5 px-3 text-right text-slate-400 whitespace-nowrap">
-                            —
+                          <td className="py-3.5 px-2 text-right">
+                            <div>Rs. {formatPkr(fMv, 2)}</div>
+                            <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                              Cost: Rs. {formatPkr(fCost, 2)} (100%)
+                            </div>
                           </td>
-                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                            Rs. {formatPkr(fCost, 2)}
-                          </td>
-                          <td className="py-3.5 px-3 text-right text-slate-400 whitespace-nowrap">
+                          <td className="py-3.5 px-2 text-right text-slate-500 dark:text-slate-400">
                             LIVE PSX
                           </td>
-                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                            Rs. {formatPkr(fMv, 2)}
-                          </td>
-                          <td className="py-3.5 px-3 text-right whitespace-nowrap">100.0%</td>
                           <td
-                            className={`py-3.5 px-3 text-right whitespace-nowrap ${
+                            className={`py-3.5 px-2 text-right ${
                               fUnrealized >= 0
-                                ? "text-emerald-400"
-                                : "text-rose-400"
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-rose-600 dark:text-rose-400"
                             }`}
                           >
                             <div>
@@ -1446,14 +1473,19 @@ export default function PortfolioTerminalClient({
                               {fUnrealizedPct.toFixed(2)}%)
                             </div>
                           </td>
-                          <td className="py-3.5 px-3 text-right text-amber-400 whitespace-nowrap">
-                            Rs. {formatPkr(fNetDiv, 2)}
+                          <td className="py-3.5 px-2 text-right">
+                            <div className="text-amber-600 dark:text-amber-400">
+                              Rs. {formatPkr(fNetDiv, 2)}
+                            </div>
+                            <div className="text-[10px] font-normal text-amber-700/80 dark:text-amber-300/80">
+                              YoC: {fYieldOnCostPct.toFixed(2)}%
+                            </div>
                           </td>
                           <td
-                            className={`py-3.5 px-3 text-right whitespace-nowrap ${
+                            className={`py-3.5 px-2 text-right ${
                               fTotalReturn >= 0
-                                ? "text-emerald-400"
-                                : "text-rose-400"
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-rose-600 dark:text-rose-400"
                             }`}
                           >
                             <div>
@@ -1465,57 +1497,24 @@ export default function PortfolioTerminalClient({
                               {fTotalReturnPct.toFixed(2)}%)
                             </div>
                           </td>
-                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                            {fPrevDivYieldPct > 0 ? (() => {
-                              const fGrowthPct =
-                                ((fDivYieldPct - fPrevDivYieldPct) /
-                                  fPrevDivYieldPct) *
-                                100;
-                              return (
-                                <span
-                                  className={`inline-flex items-center px-2 py-0.5 rounded-md border font-mono-num font-bold text-xs ${
-                                    fGrowthPct >= 0
-                                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
-                                      : "bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400"
-                                  }`}
-                                >
-                                  {fGrowthPct >= 0 ? "+" : ""}
-                                  {fGrowthPct.toFixed(2)}%
-                                </span>
-                              );
-                            })() : (
-                              <span className="text-xs font-mono-num text-slate-400">
-                                —
-                              </span>
-                            )}
+                          <td className="py-3.5 px-2 text-right">
+                            {renderGrowthBadge(fGrowthPct)}
                           </td>
-                          <td className="py-3.5 px-3 text-right">
+                          <td className="py-3.5 px-2.5 text-right">
                             <div className="inline-flex flex-col items-end">
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 font-mono-num font-bold text-cyan-400 whitespace-nowrap">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-cyan-500/12 border border-cyan-500/30 font-mono-num font-bold text-cyan-700 dark:text-cyan-400">
                                 {fDivYieldPct.toFixed(2)}%
                               </span>
-                              {fPrevDivYieldPct > 0 ? (() => {
-                                const fDiff = fDivYieldPct - fPrevDivYieldPct;
-                                return (
-                                  <span
-                                    className={`text-[10px] font-mono-num font-semibold mt-0.5 whitespace-nowrap ${
-                                      fDiff >= 0 ? "text-emerald-400" : "text-rose-400"
-                                    }`}
-                                  >
-                                    {fPrevDivYieldPct.toFixed(2)}% (
-                                    {fDiff >= 0 ? "+" : ""}
-                                    {fDiff.toFixed(2)}%)
-                                  </span>
-                                );
-                              })() : (
-                                <span className="text-[10px] font-mono-num text-slate-500 mt-0.5">
+                              {fPrevDivYieldPct > 0 ? (
+                                <span className="text-[10px] font-mono-num font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+                                  Prior: {fPrevDivYieldPct.toFixed(2)}%
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-mono-num text-slate-400 mt-0.5">
                                   —
                                 </span>
                               )}
                             </div>
-                          </td>
-                          <td className="py-3.5 px-3 text-right text-amber-300 whitespace-nowrap">
-                            {fYieldOnCostPct.toFixed(2)}%
                           </td>
                         </tr>
                       );
