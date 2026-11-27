@@ -38,9 +38,11 @@ function parsePercentValue(raw?: string): number | null {
   ) {
     return null;
   }
-  const match = cleaned.match(/[+-]?\d+(?:\.\d+)?/);
+  // Prefer an explicit percentage token (e.g. "+12.34%") if multiple numbers appear
+  const pctMatch = cleaned.match(/([+-]?\d+(?:\.\d+)?)\s*%/);
+  const match = pctMatch || cleaned.match(/([+-]?\d+(?:\.\d+)?)/);
   if (!match) return null;
-  const num = parseFloat(match[0]);
+  const num = parseFloat(match[1]);
   return Number.isFinite(num) ? Number(num.toFixed(2)) : null;
 }
 
@@ -416,15 +418,20 @@ export async function scrapePsxCompany(
       ? stripTags(dateMatch[1]).replace(/^\^\s*/, "")
       : `Synced ${new Date().toLocaleTimeString()}`;
 
-    // Parse stats_item blocks
-    const statsRegex =
-      /<div class="stats_item">\s*<div class="stats_label">([\s\S]*?)<\/div>\s*<div class="stats_value"[^>]*>([\s\S]*?)<\/div>/gi;
+    // Parse stats_item blocks independently so nested divs cannot bleed across items
     const statsMap: Record<string, string> = {};
-    let m: RegExpExecArray | null;
-    while ((m = statsRegex.exec(html)) !== null) {
-      const label = stripTags(m[1]).toUpperCase();
-      const val = stripTags(m[2]);
-      statsMap[label] = val;
+    const statsChunks = html.split(/<div\s+class="stats_item"[^>]*>/i).slice(1);
+    for (const rawChunk of statsChunks) {
+      const chunk = rawChunk.slice(0, 800);
+      const itemMatch = chunk.match(
+        /<div\s+class="stats_label"[^>]*>([\s\S]*?)<div\s+class="stats_value"[^>]*>([\s\S]*?)<\/div>/i
+      );
+      if (!itemMatch) continue;
+      const label = stripTags(itemMatch[1]).toUpperCase();
+      const val = stripTags(itemMatch[2]);
+      if (label) {
+        statsMap[label] = val;
+      }
     }
 
     const ldcpRaw = statsMap["LDCP"] || "";
@@ -440,9 +447,14 @@ export async function scrapePsxCompany(
     const volKey = Object.keys(statsMap).find((k) => k.includes("VOLUME"));
     const oneYearKey = Object.keys(statsMap).find(
       (k) =>
-        k.includes("1-YEAR") || k.includes("1 YEAR") || k.includes("1Y CHANGE")
+        k.startsWith("1-YEAR") ||
+        k.startsWith("1 YEAR") ||
+        (!k.includes("YTD") &&
+          (k.includes("1-YEAR") || k.includes("1 YEAR") || k.includes("1Y CHANGE")))
     );
-    const ytdKey = Object.keys(statsMap).find((k) => k.includes("YTD"));
+    const ytdKey = Object.keys(statsMap).find(
+      (k) => k.startsWith("YTD") || (!k.includes("1-YEAR") && k.includes("YTD"))
+    );
 
     const high52 = high52Key ? cleanRangeText(statsMap[high52Key]) : "N/A";
     const dayRange = dayRangeKey
