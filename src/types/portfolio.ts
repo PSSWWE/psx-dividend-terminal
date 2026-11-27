@@ -10,6 +10,7 @@ export interface Company {
   ytdChangePct?: number | null;
   sector: string;
   pe: string;
+  eps?: string;
   high52: string;
   dayRange: string;
   volume: string;
@@ -126,6 +127,7 @@ export interface PositionSummary {
   dayRange: string;
   volume: string;
   pe: string;
+  eps: string;
   asOf: string;
   lots: {
     id: number;

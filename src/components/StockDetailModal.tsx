@@ -87,13 +87,13 @@ export default function StockDetailModal({
           </div>
         </div>
 
-        {/* KPI Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 my-4">
+        {/* KPI Strip - All Market & Portfolio Data Tiles */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-4">
           <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10">
             <div className="text-[11px] text-slate-400">
               Live Price (Read-Only)
             </div>
-            <div className="font-mono-num text-lg font-bold mt-0.5">
+            <div className="font-mono-num text-lg font-bold text-emerald-400 mt-0.5">
               Rs. {position.livePrice.toFixed(2)}
             </div>
             <div
@@ -101,9 +101,75 @@ export default function StockDetailModal({
                 position.dayChange >= 0 ? "text-emerald-400" : "text-rose-400"
               }`}
             >
-              {position.dayChange >= 0 ? "+" : ""}
-              {position.dayChange.toFixed(2)} ({position.dayChangePct.toFixed(2)}
-              %)
+              Day: {position.dayChange >= 0 ? "+" : ""}
+              {position.dayChange.toFixed(2)} (
+              {position.dayChangePct >= 0 ? "+" : ""}
+              {position.dayChangePct.toFixed(2)}%)
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10">
+            <div className="text-[11px] text-slate-400">
+              1Y &amp; YTD Performance
+            </div>
+            <div
+              className={`font-mono-num text-base font-bold mt-0.5 ${
+                position.change1yPct === null ||
+                position.change1yPct === undefined
+                  ? "text-slate-400"
+                  : position.change1yPct >= 0
+                  ? "text-emerald-400"
+                  : "text-rose-400"
+              }`}
+            >
+              1Y:{" "}
+              {position.change1yPct !== null &&
+              position.change1yPct !== undefined
+                ? `${position.change1yPct >= 0 ? "+" : ""}${position.change1yPct.toFixed(2)}%`
+                : "N/A"}
+            </div>
+            <div
+              className={`text-[11px] font-mono-num ${
+                position.ytdChangePct === null ||
+                position.ytdChangePct === undefined
+                  ? "text-slate-400"
+                  : position.ytdChangePct >= 0
+                  ? "text-emerald-400"
+                  : "text-rose-400"
+              }`}
+            >
+              YTD:{" "}
+              {position.ytdChangePct !== null &&
+              position.ytdChangePct !== undefined
+                ? `${position.ytdChangePct >= 0 ? "+" : ""}${position.ytdChangePct.toFixed(2)}%`
+                : "N/A"}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-indigo-500/[0.06] border border-indigo-500/20">
+            <div className="text-[11px] text-indigo-700 dark:text-indigo-300/90">
+              Valuation (EPS &amp; P/E)
+            </div>
+            <div className="font-mono-num text-base font-bold text-indigo-700 dark:text-indigo-300 mt-0.5">
+              EPS:{" "}
+              {position.eps && position.eps !== "N/A"
+                ? `Rs. ${position.eps}`
+                : "N/A"}
+            </div>
+            <div className="text-[11px] font-mono-num text-slate-600 dark:text-slate-300">
+              P/E Ratio: {position.pe || "N/A"}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10">
+            <div className="text-[11px] text-slate-400">
+              52W Range &amp; Volume
+            </div>
+            <div className="font-mono-num text-sm font-bold mt-1">
+              {position.high52 || "N/A"}
+            </div>
+            <div className="text-[11px] font-mono-num text-slate-400 mt-0.5 truncate">
+              Day: {position.dayRange || "N/A"} • Vol: {position.volume || "0"}
             </div>
           </div>
 
@@ -156,14 +222,14 @@ export default function StockDetailModal({
           </div>
 
           <div className="p-3 rounded-xl bg-amber-500/[0.07] border border-amber-500/25">
-            <div className="text-[11px] text-amber-300/90">
-              Net Dividends Paid
+            <div className="text-[11px] text-amber-700 dark:text-amber-300/90">
+              Dividends &amp; Cadence
             </div>
-            <div className="font-mono-num text-lg font-bold text-amber-300 mt-0.5">
+            <div className="font-mono-num text-lg font-bold text-amber-600 dark:text-amber-300 mt-0.5">
               Rs. {position.netDividendsPaid.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
-            <div className="text-[11px] font-mono-num text-amber-200/80">
-              YoC: {position.yieldOnCostPct.toFixed(2)}%
+            <div className="text-[11px] font-mono-num text-amber-700/80 dark:text-amber-200/80">
+              YoC: {position.yieldOnCostPct.toFixed(2)}% • {position.frequency || "None"}
             </div>
           </div>
         </div>

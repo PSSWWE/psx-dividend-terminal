@@ -139,18 +139,25 @@ export default function PortfolioTerminalClient({
   initialState: PortfolioState;
 }) {
   const perfMapRef = useRef<
-    Record<string, { change1yPct: number | null; ytdChangePct: number | null }>
+    Record<
+      string,
+      { change1yPct: number | null; ytdChangePct: number | null; eps?: string }
+    >
   >(
     Object.fromEntries(
       (initialState.companies || [])
         .filter(
-          (c) => c.change1yPct !== undefined || c.ytdChangePct !== undefined
+          (c) =>
+            c.change1yPct !== undefined ||
+            c.ytdChangePct !== undefined ||
+            c.eps !== undefined
         )
         .map((c) => [
           c.ticker.toUpperCase(),
           {
             change1yPct: c.change1yPct ?? null,
             ytdChangePct: c.ytdChangePct ?? null,
+            eps: c.eps,
           },
         ])
     )
@@ -258,6 +265,7 @@ export default function PortfolioTerminalClient({
                 ...c,
                 change1yPct: perf.change1yPct,
                 ytdChangePct: perf.ytdChangePct,
+                eps: perf.eps ?? c.eps,
               }
             : c;
         });
@@ -282,6 +290,7 @@ export default function PortfolioTerminalClient({
                 perfMapRef.current[String(c.ticker).toUpperCase()] = {
                   change1yPct: c.change1yPct ?? null,
                   ytdChangePct: c.ytdChangePct ?? null,
+                  eps: c.eps,
                 };
               }
             }
@@ -2227,6 +2236,7 @@ export default function PortfolioTerminalClient({
                     <th className="py-3 px-3 text-right">1Y Change</th>
                     <th className="py-3 px-3 text-right">YTD Change</th>
                     <th className="py-3 px-3 text-right">52-Week Range</th>
+                    <th className="py-3 px-3 text-right">EPS</th>
                     <th className="py-3 px-3 text-right">P/E Ratio</th>
                     <th className="py-3 px-3 text-right">Active Shares</th>
                   </tr>
@@ -2286,6 +2296,15 @@ export default function PortfolioTerminalClient({
                       {renderPctChangeCell(p.ytdChangePct)}
                       <td className="py-3 px-3 text-right font-mono-num text-slate-400 whitespace-nowrap">
                         {p.high52 || "—"}
+                      </td>
+                      <td
+                        className={`py-3 px-3 text-right font-mono-num whitespace-nowrap ${
+                          p.eps && p.eps !== "N/A"
+                            ? "text-slate-700 dark:text-slate-200 font-medium"
+                            : "text-slate-400"
+                        }`}
+                      >
+                        {p.eps && p.eps !== "N/A" ? `Rs. ${p.eps}` : "N/A"}
                       </td>
                       <td className="py-3 px-3 text-right font-mono-num text-slate-300 whitespace-nowrap">
                         {p.pe || "N/A"}

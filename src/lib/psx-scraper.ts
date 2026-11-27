@@ -11,6 +11,7 @@ export interface ScrapedCompanyData {
   ytdChangePct: number | null;
   sector: string;
   pe: string;
+  eps: string;
   high52: string;
   dayRange: string;
   volume: string;
@@ -451,6 +452,9 @@ export async function scrapePsxCompany(
       k.includes("DAY RANGE")
     );
     const peKey = Object.keys(statsMap).find((k) => k.includes("P/E"));
+    const epsKey = Object.keys(statsMap).find(
+      (k) => k === "EPS" || k.includes("EPS") || k.includes("EARNINGS PER SHARE")
+    );
     const volKey = Object.keys(statsMap).find((k) => k.includes("VOLUME"));
     const oneYearKey = Object.keys(statsMap).find(
       (k) =>
@@ -468,6 +472,14 @@ export async function scrapePsxCompany(
       ? cleanRangeText(statsMap[dayRangeKey])
       : "N/A";
     const pe = peKey ? statsMap[peKey] : "N/A";
+    const scrapedEps = epsKey ? statsMap[epsKey].trim() : "";
+    const peNum = parseFloat(String(pe).replace(/,/g, ""));
+    const eps =
+      scrapedEps && !/^n\/?a$/i.test(scrapedEps) && scrapedEps !== "--"
+        ? scrapedEps
+        : Number.isFinite(peNum) && peNum > 0 && price > 0
+        ? (price / peNum).toFixed(2)
+        : "N/A";
     const volume = volKey ? statsMap[volKey] : "0";
     let change1yPct = oneYearKey
       ? parsePercentValue(statsMap[oneYearKey])
@@ -532,6 +544,7 @@ export async function scrapePsxCompany(
       ytdChangePct,
       sector,
       pe,
+      eps,
       high52,
       dayRange,
       volume,

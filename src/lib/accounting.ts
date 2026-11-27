@@ -126,6 +126,14 @@ export function computePortfolioAnalytics(state: PortfolioState) {
       dayRange: c.dayRange || "N/A",
       volume: c.volume || "0",
       pe: c.pe || "N/A",
+      eps: (() => {
+        if (c.eps && c.eps !== "N/A") return c.eps;
+        const peNum = parseFloat(String(c.pe || "").replace(/,/g, ""));
+        const pr = Number(c.price) || 0;
+        return Number.isFinite(peNum) && peNum > 0 && pr > 0
+          ? (pr / peNum).toFixed(2)
+          : "N/A";
+      })(),
       asOf: c.asOf || "",
       lots: [],
     });

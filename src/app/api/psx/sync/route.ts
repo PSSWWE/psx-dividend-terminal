@@ -305,6 +305,7 @@ async function handleSync() {
         ytdChangePct: scraped?.ytdChangePct ?? null,
         sector: r.sector,
         pe: r.pe,
+        eps: scraped?.eps ?? "N/A",
         high52: r.high52,
         dayRange: r.day_range,
         volume: r.volume,
