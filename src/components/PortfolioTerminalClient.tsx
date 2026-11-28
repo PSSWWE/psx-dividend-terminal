@@ -120,6 +120,24 @@ function renderGrowthBadge(growthPct: number | null | undefined) {
   );
 }
 
+function renderSectorWithHover(
+  sector: string,
+  badgeClass: string,
+  truncateWidthClass: string
+) {
+  return (
+    <span
+      title={sector}
+      className={`relative group/sector inline-flex items-center cursor-help ${badgeClass}`}
+    >
+      <span className={`truncate block ${truncateWidthClass}`}>{sector}</span>
+      <span className="pointer-events-none opacity-0 invisible group-hover/sector:opacity-100 group-hover/sector:visible transition-opacity duration-150 absolute left-0 bottom-full mb-1.5 z-50 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-slate-800 text-white text-[11px] font-semibold tracking-normal normal-case shadow-xl border border-white/15">
+        {sector}
+      </span>
+    </span>
+  );
+}
+
 function getCadenceBadgeStyle(frequency: string): {
   pill: string;
   dot: string;
@@ -1271,7 +1289,7 @@ export default function PortfolioTerminalClient({
               </div>
 
               {/* Full-Width Holdings Table (No Horizontal Scrollbar, Prominent Highlighted Columns) */}
-              <div className="w-full overflow-x-hidden">
+              <div className="w-full overflow-x-clip">
                 <table className="w-full text-left border-collapse table-auto">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-white/10 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -1282,7 +1300,7 @@ export default function PortfolioTerminalClient({
                       <th className="py-3 px-2 text-right">Unrealized P&amp;L</th>
                       <th className="py-3 px-2 text-right">Net Dividends</th>
                       <th className="py-3 px-2 text-right">Total Return</th>
-                      <th className="py-3 px-2 text-right">Dividend Growth</th>
+                      <th className="py-3 px-2 text-right">Div Growth</th>
                       <th className="py-3 px-2.5 text-right">Div Yield %</th>
                     </tr>
                   </thead>
@@ -1299,9 +1317,11 @@ export default function PortfolioTerminalClient({
                               <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-500/12 dark:bg-indigo-500/20 border border-indigo-500/25 font-mono-num font-bold text-indigo-700 dark:text-indigo-300 text-xs tracking-wide">
                                 {pos.ticker}
                               </span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-400 truncate max-w-[115px]">
-                                {pos.sector}
-                              </span>
+                              {renderSectorWithHover(
+                                pos.sector,
+                                "text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-400",
+                                "max-w-[115px]"
+                              )}
                             </div>
                             <span className="text-[11px] font-medium text-slate-800 dark:text-slate-100 truncate max-w-[205px]">
                               {pos.name}
@@ -1372,12 +1392,15 @@ export default function PortfolioTerminalClient({
                             {pos.unrealizedPnlPct.toFixed(2)}%
                           </div>
                         </td>
-                        <td className="py-3 px-2 text-right font-mono-num">
+                        <td
+                          className="py-3 px-2 text-right font-mono-num"
+                          title={`Gross Dividends: Rs. ${formatPkr(pos.grossDividends, 2)} • Net Paid: Rs. ${formatPkr(pos.netDividendsPaid, 2)} • Gross YoC: ${pos.yieldOnCostPct.toFixed(2)}%`}
+                        >
                           <div className="font-bold text-amber-600 dark:text-amber-400">
                             Rs. {formatPkr(pos.netDividendsPaid, 2)}
                           </div>
                           <div className="text-[10px] font-semibold text-amber-700/80 dark:text-amber-300/80 mt-0.5">
-                            YoC: {pos.yieldOnCostPct.toFixed(2)}%
+                            YoC (Gross): {pos.yieldOnCostPct.toFixed(2)}%
                           </div>
                         </td>
                         <td className="py-3 px-2 text-right font-mono-num">
@@ -1465,6 +1488,7 @@ export default function PortfolioTerminalClient({
                       const fMv = filteredHoldings.reduce((s, p) => s + p.marketValue, 0);
                       const fUnrealized = filteredHoldings.reduce((s, p) => s + p.unrealizedPnl, 0);
                       const fNetDiv = filteredHoldings.reduce((s, p) => s + p.netDividendsPaid, 0);
+                      const fGrossDiv = filteredHoldings.reduce((s, p) => s + p.grossDividends, 0);
                       const fTotalReturn = filteredHoldings.reduce((s, p) => s + p.totalReturn, 0);
 
                       const fDivYieldPct =
@@ -1484,7 +1508,7 @@ export default function PortfolioTerminalClient({
                           : 0;
 
                       const fYieldOnCostPct =
-                        fCost > 0 ? (fNetDiv / fCost) * 100 : 0;
+                        fCost > 0 ? (fGrossDiv / fCost) * 100 : 0;
 
                       const fUnrealizedPct =
                         fCost > 0 ? (fUnrealized / fCost) * 100 : 0;
@@ -1532,12 +1556,15 @@ export default function PortfolioTerminalClient({
                               {fUnrealizedPct.toFixed(2)}%)
                             </div>
                           </td>
-                          <td className="py-3.5 px-2 text-right">
+                          <td
+                            className="py-3.5 px-2 text-right"
+                            title={`Total Gross Dividends: Rs. ${formatPkr(fGrossDiv, 2)} • Total Net Paid: Rs. ${formatPkr(fNetDiv, 2)}`}
+                          >
                             <div className="text-amber-600 dark:text-amber-400">
                               Rs. {formatPkr(fNetDiv, 2)}
                             </div>
                             <div className="text-[10px] font-normal text-amber-700/80 dark:text-amber-300/80">
-                              YoC: {fYieldOnCostPct.toFixed(2)}%
+                              YoC (Gross): {fYieldOnCostPct.toFixed(2)}%
                             </div>
                           </td>
                           <td
@@ -2342,7 +2369,7 @@ export default function PortfolioTerminalClient({
               </div>
             </div>
 
-            <div className="w-full overflow-x-hidden">
+            <div className="w-full overflow-x-clip">
               <table className="w-full text-left border-collapse table-auto">
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-white/10 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -2381,9 +2408,11 @@ export default function PortfolioTerminalClient({
                       </td>
                       <td className="py-3 px-2">
                         <div className="flex flex-col items-start gap-1">
-                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300 truncate max-w-[205px]">
-                            {p.sector}
-                          </span>
+                          {renderSectorWithHover(
+                            p.sector,
+                            "text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300",
+                            "max-w-[205px]"
+                          )}
                           <span
                             className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${cadenceStyle.pill}`}
                           >

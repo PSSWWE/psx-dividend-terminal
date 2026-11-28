@@ -499,7 +499,7 @@ export function computePortfolioAnalytics(state: PortfolioState) {
     pos.totalReturnPct =
       pos.costBasis > 0 ? (pos.totalReturn / pos.costBasis) * 100 : 0;
     pos.yieldOnCostPct =
-      pos.costBasis > 0 ? (pos.netDividendsPaid / pos.costBasis) * 100 : 0;
+      pos.costBasis > 0 ? (pos.grossDividends / pos.costBasis) * 100 : 0;
     const annualDps = annualDpsMap.get(pos.ticker) || 0;
     const prevAnnualDps = prevAnnualDpsMap.get(pos.ticker) || 0;
     pos.currentAnnualDps = Number(annualDps.toFixed(2));
@@ -733,7 +733,7 @@ export function computePortfolioAnalytics(state: PortfolioState) {
       totalReinvestedDividendsNet,
       portfolioYieldOnCostPct:
         totalCostBasis > 0
-          ? (totalNetDividendsPaid / totalCostBasis) * 100
+          ? (totalGrossDividendsPaid / totalCostBasis) * 100
           : 0,
       portfolioCurrentYieldPct:
         totalMarketValue > 0
