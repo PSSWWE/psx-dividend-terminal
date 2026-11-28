@@ -120,23 +120,49 @@ function renderGrowthBadge(growthPct: number | null | undefined) {
   );
 }
 
-function renderSectorWithHover(
-  sector: string,
-  badgeClass: string,
-  truncateWidthClass: string
-) {
+function TruncatedWithHover({
+  text,
+  className = "",
+  truncateClassName = "",
+}: {
+  text: string;
+  className?: string;
+  truncateClassName?: string;
+}) {
+  const textRef = useRef<HTMLSpanElement | null>(null);
+  const [isTruncated, setIsTruncated] = useState(false);
+
+  const checkTruncation = useCallback(() => {
+    const el = textRef.current;
+    if (!el) return;
+    setIsTruncated(el.scrollWidth > el.clientWidth + 1);
+  }, []);
+
+  useEffect(() => {
+    checkTruncation();
+    window.addEventListener("resize", checkTruncation);
+    return () => window.removeEventListener("resize", checkTruncation);
+  }, [text, checkTruncation]);
+
   return (
     <span
-      title={sector}
-      className={`relative group/sector inline-flex items-center cursor-help ${badgeClass}`}
+      onMouseEnter={checkTruncation}
+      title={isTruncated ? text : undefined}
+      className={`relative group/trunc inline-flex items-center ${
+        isTruncated ? "cursor-help" : ""
+      } ${className}`}
     >
-      <span className={`truncate block ${truncateWidthClass}`}>{sector}</span>
-      <span
-        style={{ color: "#ffffff" }}
-        className="pointer-events-none opacity-0 invisible group-hover/sector:opacity-100 group-hover/sector:visible transition-opacity duration-150 absolute left-full ml-2 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-slate-800 text-[11px] font-semibold tracking-normal normal-case shadow-xl border border-indigo-400/40"
-      >
-        {sector}
+      <span ref={textRef} className={`truncate block ${truncateClassName}`}>
+        {text}
       </span>
+      {isTruncated && (
+        <span
+          style={{ color: "#ffffff" }}
+          className="pointer-events-none opacity-0 invisible group-hover/trunc:opacity-100 group-hover/trunc:visible transition-opacity duration-150 absolute left-full ml-2 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-slate-800 text-[11px] font-semibold tracking-normal normal-case shadow-xl border border-indigo-400/40"
+        >
+          {text}
+        </span>
+      )}
     </span>
   );
 }
@@ -1330,18 +1356,17 @@ export default function PortfolioTerminalClient({
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-indigo-500/12 dark:bg-indigo-500/20 border border-indigo-500/25 font-mono-num font-bold text-indigo-700 dark:text-indigo-300 text-[11px] tracking-wide">
                                 {pos.ticker}
                               </span>
-                              {renderSectorWithHover(
-                                pos.sector,
-                                "text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-400",
-                                "max-w-[82px]"
-                              )}
+                              <TruncatedWithHover
+                                text={pos.sector}
+                                className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-500 dark:text-slate-400"
+                                truncateClassName="max-w-[82px]"
+                              />
                             </div>
-                            <span
-                              title={pos.name}
-                              className="text-[11px] font-medium text-slate-800 dark:text-slate-100 truncate max-w-[155px]"
-                            >
-                              {pos.name}
-                            </span>
+                            <TruncatedWithHover
+                              text={pos.name}
+                              className="text-[11px] font-medium text-slate-800 dark:text-slate-100"
+                              truncateClassName="max-w-[155px]"
+                            />
                           </div>
                         </td>
                         <td className="py-2.5 px-1.5 text-right font-mono-num">
@@ -2471,18 +2496,20 @@ export default function PortfolioTerminalClient({
                               {p.ticker}
                             </span>
                           </div>
-                          <span className="text-[11px] font-medium text-slate-800 dark:text-slate-100 truncate max-w-[215px]">
-                            {p.name}
-                          </span>
+                          <TruncatedWithHover
+                            text={p.name}
+                            className="text-[11px] font-medium text-slate-800 dark:text-slate-100"
+                            truncateClassName="max-w-[215px]"
+                          />
                         </div>
                       </td>
                       <td className="py-3 px-2">
                         <div className="flex flex-col items-start gap-1">
-                          {renderSectorWithHover(
-                            p.sector,
-                            "text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300",
-                            "max-w-[205px]"
-                          )}
+                          <TruncatedWithHover
+                            text={p.sector}
+                            className="text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300"
+                            truncateClassName="max-w-[205px]"
+                          />
                           <span
                             className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${cadenceStyle.pill}`}
                           >
